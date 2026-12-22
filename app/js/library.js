@@ -1,99 +1,73 @@
-/* Екран «Диск»: папки, картки відео, «Продовжити перегляд» і «Продовжити дивитися». */
+/* На екрані лише видимі рядки та по одному запасному з кожного боку. */
 App.Library = (function () {
-    var WIDTH = 1760, VIEW = 950, THUMB_W = 419, CARD_H = 342, FILM_H = 300, HERO_H = 270, DIR_H = 118;
-
-    function place(e, x, y, w, h) {
-        e.style.left = x + 'px';
-        e.style.top = y + 'px';
-        e.style.width = w + 'px';
-        e.style.height = h + 'px';
-    }
-
-    function move(e, x, y) {
-        e.style.webkitTransform = e.style.transform = 'translate3d(' + (-x) + 'px,' + (-y) + 'px,0)';
-    }
+    var WIDTH = 1760, VIEW = 806;
 
     function size(b) {
         if (!b) { return ''; }
-        return b > 1e9 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ' : Math.max(1, Math.round(b / 1048576)) + ' МБ';
+        return b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ' : Math.max(1, Math.round(b / 1048576)) + ' МБ';
     }
 
-    function badge(icon, text, cls) {
-        var b = App.el('span', 'badge' + (cls ? ' ' + cls : ''));
-        b.appendChild(App.icon(icon, 20));
-        b.appendChild(document.createTextNode(text));
-        return b;
-    }
-
-    function line(position, duration) {
+    function line(it) {
         var p = App.el('span', 'line'), i = App.el('i');
-        i.style.width = (duration ? Math.min(100, Math.round(position / duration * 100)) : 0) + '%';
+        i.style.width = Math.min(100, Math.round(it.position / it.duration * 100)) + '%';
         p.appendChild(i);
         return p;
     }
 
-    /* На обкладинці фільму вже є назва, тож під нею лише подробиці. */
-    function card(node, info, title, meta, mark, seen) {
-        var pic = App.cover(info);
-        if (seen) { node.classList.add('seen'); }
-        if (mark) { pic.appendChild(mark); }
-        node.appendChild(pic);
-        if (info.episode !== null) { node.appendChild(App.el('span', 'card_title', title)); }
-        node.appendChild(App.el('span', 'card_meta', meta));
-    }
+    function left(it) { return 'Залишилося ' + App.minutes(it.duration - it.position); }
+    function action(it) { return it.position ? 'Продовжити' : (it.info.episode !== null ? 'Наступна серія' : 'Дивитися'); }
 
-    function left(it) { return 'залишилося ' + App.minutes(it.duration - it.position); }
-
-    /* Те, на чому зупинилися: велика картка на головній і нижча в папці. */
-    function resume(n, it, low) {
-        var t = App.el('span', 'bar_text'), b = App.el('span', 'bar_btn'), p;
-        n.className += low ? ' bar' : ' bar hero';
-        n.appendChild(App.cover(it.info, true));
+    function resume(n, it, compact) {
+        var t = App.el('span', 'bar_text'), b = App.el('span', 'bar_btn');
+        n.className += compact ? ' bar' : ' bar hero';
+        if (!compact) { t.appendChild(App.el('span', 'eyebrow', it.position ? 'Ви дивилися' : 'Далі в папці')); }
         t.appendChild(App.el('b', '', it.info.title));
-        t.appendChild(App.el('small', '', [it.info.sub, low && it.position ? left(it) : ''].filter(Boolean).join(' · ') || (it.after ? 'Далі в папці' : '')));
-        if (it.position) {
-            p = App.el('span', 'bar_line');
-            p.appendChild(line(it.position, it.duration));
-            if (!low) { p.appendChild(App.el('span', 'bar_left', left(it))); }
-            t.appendChild(p);
-        }
-        b.appendChild(App.icon('play', 30));
-        b.appendChild(document.createTextNode(it.position ? 'Продовжити' : (it.after ? 'Наступна серія' : 'Дивитися')));
+        t.appendChild(App.el('small', '', [it.info.sub, it.position ? left(it) : ''].filter(Boolean).join('  ·  ')));
+        b.appendChild(App.icon('play', 32));
+        b.appendChild(document.createTextNode(action(it)));
         n.appendChild(t);
         n.appendChild(b);
+        if (it.position) { n.appendChild(line(it)); }
+    }
+
+    function video(n, f) {
+        var w = App.History.of(f), going = w && !w.done, info = f.info, label, meta;
+        n.className += ' video';
+        n.appendChild(App.icon(w && w.seen ? 'check' : 'play', 32));
+        label = info.episode !== null ? info.title + '  ·  ' + info.sub : f.title;
+        n.appendChild(App.el('b', '', label));
+        meta = [going ? left(w) : (w && w.seen ? 'Переглянуто' : ''), info.episode === null && f.title.indexOf(info.year) < 0 ? info.year : '', f.ext, size(f.size)];
+        n.appendChild(App.el('small', '', meta.filter(Boolean).join('  ·  ')));
+        if (going && w.duration) { n.appendChild(line(w)); }
+        if (w && w.seen) { n.className += ' seen'; }
     }
 
     function Screen(crumbs, root) {
         this.crumbs = crumbs;
-        this.root = root || 'Сеанс';
         this.el = App.el('div', 'page');
-        this.head = App.el('div', 'crumbs');
         this.view = App.el('div', 'view');
         this.inner = App.el('div', 'inner');
-        this.hint = App.el('div', 'hint');
+        this.hint = App.footer(this.el);
         this.view.appendChild(this.inner);
-        this.el.appendChild(this.head);
         this.el.appendChild(this.view);
-        this.el.appendChild(this.hint);
         this.sections = [];
-        this.s = this.i = 0;
-        this.drawCrumbs();
+        this.ask = this.s = this.i = 0;
+        var head = App.el('div', 'crumbs'), path = root ? [{ title: root }].concat(crumbs) : crumbs;
+        if (!path.length) { return; }
+        path.slice(-2).forEach(function (c, i, list) {
+            head.appendChild(App.icon('arrow', 26));
+            head.appendChild(App.el(i === list.length - 1 ? 'b' : 'span', 'part', c.title));
+        });
+        this.el.appendChild(head);
     }
 
-    Screen.prototype.drawCrumbs = function () {
-        var self = this, all = [{ title: this.root }].concat(this.crumbs);
-        if (all.length === 1 && this.root === 'Сеанс') {
-            this.head.className += ' brand';
-            this.head.appendChild(App.el('span', 'logo'));
-            this.head.lastChild.appendChild(App.icon('play', 30));
-        }
-        all.forEach(function (c, n) {
-            if (n) { self.head.appendChild(App.el('span', 'sep', '›')); }
-            self.head.appendChild(App.el(n === all.length - 1 ? 'b' : 'span', '', c.title));
-        });
-    };
-
     Screen.prototype.show = function () { this.load(); };
+
+    Screen.prototype.hide = function () {
+        this.ask++;
+        this.pending = false;
+        this.reset();
+    };
 
     Screen.prototype.fail = function (err) {
         var self = this, key = this.crumbs[0].key, again = { text: 'Спробувати ще раз', go: function () { App.Nas.restart(); self.load(); } };
@@ -106,30 +80,26 @@ App.Library = (function () {
     };
 
     Screen.prototype.buttons = function (list) {
-        this.add({ cols: list.length, w: 460, h: 84, items: list.map(function (b) {
-            return { id: 'b:' + b.text, fill: function (n) { n.className += ' btn'; n.appendChild(document.createTextNode(b.text)); }, go: b.go };
-        }) });
+        this.add({ cols: list.length, w: 480, h: 84, items: list, fill: function (n, it) {
+            n.className += ' btn';
+            n.appendChild(document.createTextNode(it.text));
+        } });
     };
 
-    /* Сітка папок: [{ id, dir: { title }, icon, go, red, hint }] */
     Screen.prototype.dirs = function (list) {
-        this.add({ cols: 4, w: THUMB_W, h: DIR_H, items: list.map(function (it) {
-            it.fill = function (n) {
-                n.className += ' dir';
-                n.appendChild(App.icon(it.icon, 40));
-                n.appendChild(App.el('b', it.dir.sub ? '' : 'alone', it.dir.title));
-                if (it.dir.sub) { n.appendChild(App.el('small', '', it.dir.sub)); }
-            };
-            return it;
-        }) });
+        this.add({ cols: 4, w: 422, h: 114, items: list, fill: function (n, it) {
+            n.className += ' dir' + (it.act ? ' add' : '');
+            n.appendChild(App.icon(it.icon === 'folder' ? 'folderSolid' : it.icon, 46));
+            n.appendChild(App.el('b', it.dir.sub ? '' : 'alone', it.dir.title));
+            if (it.dir.sub) { n.appendChild(App.el('small', '', it.dir.sub)); }
+        } });
     };
 
     Screen.prototype.load = function () {
-        var self = this, dir = this.crumbs[this.crumbs.length - 1];
-        this.ask = (this.ask || 0) + 1;
-        var ask = this.ask;
+        var self = this, dir = this.crumbs[this.crumbs.length - 1], ask = ++this.ask;
         if (!dir) { this.drawRoot(App.Nas.folders()); return; }
-        if (!this.sections.length) { this.reset(); this.note('Завантаження…'); }
+        this.reset();
+        this.note('Завантаження…');
         App.Nas.folder(dir.key, function (err, data) {
             if (ask !== self.ask) { return; }
             if (err) { self.fail(err); return; }
@@ -140,11 +110,14 @@ App.Library = (function () {
     };
 
     Screen.prototype.reset = function () {
-        this.keep = this.current() ? this.current().id : this.keep;
+        var sec = this.sections[this.s];
+        if (sec) { this.keep = sec.items[this.i].path || sec.items[this.i].id; }
         App.clear(this.inner);
+        this.inner.style.top = '0px';
+        this.hint.className = 'hint';
         this.focused = null;
         this.sections = [];
-        this.bottom = 6;
+        this.bottom = 0;
     };
 
     Screen.prototype.note = function (text) {
@@ -154,44 +127,37 @@ App.Library = (function () {
         this.bottom += 90;
     };
 
-    Screen.prototype.title = function (icon, text) {
-        var h = App.el('div', 'section_title');
+    Screen.prototype.title = function (text, count) {
+        var h = App.el('div', 'section_title', text);
         h.style.top = this.bottom + 'px';
-        h.appendChild(App.icon(icon, 32));
-        h.appendChild(document.createTextNode(text));
+        if (count) { h.appendChild(App.el('span', '', count)); }
         this.inner.appendChild(h);
-        this.bottom += 62;
+        this.bottom += 54;
+        return h;
     };
 
-    /* sec: { cols, w, h, strip, items: [{ id, fill(node), go(), red() }] } */
     Screen.prototype.add = function (sec) {
-        var gap = 28, i, n, rows;
         if (!sec.items.length) { return; }
         sec.top = this.bottom;
-        sec.gap = gap;
-        sec.x = 0;
-        if (sec.strip) { sec.cols = sec.items.length; }
+        sec.step = sec.h + (sec.gap || 24);
+        sec.rows = sec.strip ? 1 : Math.ceil(sec.items.length / sec.cols);
+        sec.first = sec.end = sec.offset = 0;
+        sec.nodes = {};
         sec.box = App.el('div', 'section');
-        for (i = 0; i < sec.items.length; i++) {
-            n = App.el('div', 'item');
-            place(n, (i % sec.cols) * (sec.w + gap), Math.floor(i / sec.cols) * (sec.h + gap), sec.w, sec.h);
-            sec.items[i].node = n;
-        }
-        rows = Math.ceil(sec.items.length / sec.cols);
-        place(sec.box, 0, sec.top, WIDTH, 0);
         this.inner.appendChild(sec.box);
-        this.bottom += rows * (sec.h + gap) + 14;
+        this.bottom += (sec.rows - 1) * sec.step + sec.h + 26;
         this.sections.push(sec);
     };
 
     Screen.prototype.done = function () {
-        var s, i;
+        var s, i, items;
         this.s = Math.min(this.s, Math.max(0, this.sections.length - 1));
         this.i = this.sections.length ? Math.min(this.i, this.sections[this.s].items.length - 1) : 0;
         if (this.keep) {
-            for (s = 0; s < this.sections.length; s++) {
-                for (i = 0; i < this.sections[s].items.length; i++) {
-                    if (this.sections[s].items[i].id === this.keep) { this.s = s; this.i = i; s = 1e9; break; }
+            find: for (s = 0; s < this.sections.length; s++) {
+                items = this.sections[s].items;
+                for (i = 0; i < items.length; i++) {
+                    if ((items[i].path || items[i].id) === this.keep) { this.s = s; this.i = i; break find; }
                 }
             }
         }
@@ -199,40 +165,40 @@ App.Library = (function () {
     };
 
     Screen.prototype.drawRoot = function (list) {
-        var self = this, items = App.History.continueList(12);
+        var self = this, items = App.History.continueList(12), welcome;
         this.reset();
+        function play(it) { self.playItem(it); }
+        function forget(it) { App.History.forget(it.entry); self.load(); }
         if (items.length) {
-            items = items.map(function (it, n) {
-                return {
-                    id: 'c:' + it.path,
-                    fill: function (e) {
-                        if (!n) { resume(e, it); return; }
-                        card(e, it.info, it.info.title, [it.info.episode !== null && it.info.season ? it.info.season + ' сезон, ' + it.info.episode + ' серія' : '',
-                            it.position ? left(it) : ''].filter(Boolean).join(' · ') || it.info.sub,
-                            it.position ? line(it.position, it.duration) : badge('next', it.after ? 'наступна' : 'далі'));
-                    },
-                    go: function () { App.playItem(it); },
-                    red: function () { App.History.forget(it.entry); self.load(); },
-                    hint: 'прибрати з переліку'
-                };
-            });
-            this.add({ cols: 1, w: WIDTH, h: HERO_H, items: items.slice(0, 1) });
+            this.add({ cols: 1, w: WIDTH, h: 268, items: items.slice(0, 1), fill: resume,
+                go: play, red: forget, hint: 'Прибрати з переліку' });
             if (items.length > 1) {
-                this.title('clock', 'Продовжити перегляд');
-                this.add({ strip: true, w: THUMB_W, h: 312, items: items.slice(1) });
+                this.add({ strip: true, cols: 3, w: 570, h: 120, items: items.slice(1), title: this.title('Продовжити перегляд', items.length > 4 ? items.length - 1 : 0),
+                    go: play, red: forget, hint: 'Прибрати з переліку', fill: function (n, it) {
+                        n.className += ' recent';
+                        n.appendChild(App.el('b', '', it.info.title));
+                        n.appendChild(App.el('small', '', [it.info.sub, it.position ? left(it) : action(it)].filter(Boolean).join(' · ')));
+                        if (it.position) { n.appendChild(line(it)); }
+                    } });
             }
+        } else {
+            welcome = App.el('div', 'hero welcome');
+            welcome.appendChild(App.el('b', '', 'Моя бібліотека'));
+            welcome.appendChild(App.el('span', '', list.length ? 'Тут з’являться відео, які ви почали дивитися.' : 'Додайте папку з відео на мережевому диску.'));
+            this.inner.appendChild(welcome);
+            this.bottom += 340;
         }
-        this.title('folder', 'Папки');
+        this.title('Папки', list.length);
         this.dirs(list.map(function (d) {
             var it = self.dirItem(shownDir(d));
-            it.red = function () { App.removeFolder(shownDir(d)); };
-            it.hint = 'прибрати папку з апки';
+            it.red = function () { App.removeFolder(it.dir); };
+            it.hint = 'Прибрати папку';
             return it;
-        }).concat([{ id: 'add', dir: { title: 'Додати папку' }, icon: 'plus', go: App.addFolder }]));
+        }).concat([{ id: 'add', dir: { title: 'Додати папку' }, icon: 'plus', act: true, go: App.addFolder }],
+            App.History.any() ? [{ id: 'clear', dir: { title: 'Скинути історію' }, icon: 'restart', act: true, go: App.clearHistory }] : []));
         this.done();
     };
 
-    /* додана папка: назву беремо з імені на диску, спільні папки лишаємо як є */
     function shownDir(d) {
         var way = d.key.split('/'), n = way.length > 2 ? App.Name.dir(way[way.length - 1]) : { title: d.title, sub: '' };
         return { key: d.key, title: n.title, sub: n.sub };
@@ -250,112 +216,118 @@ App.Library = (function () {
         var self = this;
         this.reset();
         if (it) {
-            this.add({ cols: 1, w: WIDTH, h: 150, items: [{
-                id: 'continue', fill: function (n) { resume(n, it, true); }, go: function () { App.playItem(it); }
-            }] });
+            this.add({ cols: 1, w: WIDTH, h: 130, items: [{ id: 'continue', go: function () { self.playItem(it); } }],
+                fill: function (n) { resume(n, it, true); } });
         }
-        this.dirs(data.dirs.map(function (d) { return self.dirItem(d); }));
-        this.add({ cols: 4, w: THUMB_W, h: data.files.some(function (f) { return f.info.episode !== null; }) ? CARD_H : FILM_H, items: data.files.map(function (f) {
-            return {
-                id: 'f:' + f.path,
-                fill: function (n) {
-                    var w = App.History.of(f), mark = null, going = w && !w.done;
-                    if (w && w.seen) { mark = badge('check', 'переглянуто', 'seen_badge'); }
-                    else if (going) { mark = line(w.position, w.duration); }
-                    card(n, f.info, f.title, [f.info.episode === null ? f.info.year : '', going ? left(w) : (w ? App.minutes(w.duration) : ''), going ? '' : f.ext, going ? '' : size(f.size)]
-                        .filter(Boolean).join(' · '), mark, w && w.seen);
-                },
-                go: function () { App.Player.open(f, self.crumbs, data.files); }
-            };
-        }) });
-        if (!data.dirs.length && !data.files.length) { this.note('У цій папці немає відео'); }
+        if (data.dirs.length) {
+            this.title('Папки', data.dirs.length);
+            this.dirs(data.dirs.map(function (d) { return self.dirItem(d); }));
+        }
+        if (data.files.length) {
+            this.title('Відео', data.files.length);
+            this.add({ cols: 1, w: WIDTH, h: 92, gap: 18, items: data.files, fill: video,
+                go: function (f) { App.Player.open(f, self.crumbs, data.files); } });
+        } else if (!data.dirs.length) { this.note('У цій папці немає відео'); }
         this.done();
     };
 
-    Screen.prototype.current = function () {
-        var sec = this.sections[this.s];
-        return sec ? sec.items[this.i] : null;
-    };
+    /* Діапазон індексів обчислюємо за висотою рядка, без обходу всієї папки. */
+    function render(sec, y) {
+        var first, end, i, n, row, col;
+        if (sec.strip) {
+            first = sec.offset;
+            end = Math.min(sec.items.length, first + sec.cols);
+        } else {
+            first = Math.max(0, Math.floor((y - sec.top) / sec.step) - 1) * sec.cols;
+            end = Math.min(sec.items.length, (Math.ceil((y + VIEW - sec.top) / sec.step) + 1) * sec.cols);
+        }
+        for (i = sec.first; i < sec.end; i++) {
+            if (i < first || i >= end) { sec.box.removeChild(sec.nodes[i]); delete sec.nodes[i]; }
+        }
+        for (i = first; i < end; i++) {
+            n = sec.nodes[i];
+            if (n && !sec.strip) { continue; }
+            if (!n) {
+                n = sec.nodes[i] = App.el('div', 'item');
+                row = sec.strip ? 0 : Math.floor(i / sec.cols);
+                n.style.cssText = 'top:' + (sec.top + row * sec.step) + 'px;width:' + sec.w + 'px;height:' + sec.h + 'px';
+                sec.fill(n, sec.items[i]);
+                sec.box.appendChild(n);
+            }
+            col = sec.strip ? i - first : i % sec.cols;
+            n.style.left = col * (sec.w + 24) + 'px';
+        }
+        sec.first = first;
+        sec.end = end;
+    }
 
     Screen.prototype.focus = function () {
-        var sec = this.sections[this.s], old = this.focused, row, y, x, a, i, k, n, r, top;
-        if (old) { old.classList.remove('focus'); }
-        if (!sec) { move(this.inner, 0, 0); return; }
-        this.focused = sec.items[this.i].node;
-        this.focused.classList.add('focus');
-        row = Math.floor(this.i / sec.cols);
-        y = sec.top + row * (sec.h + sec.gap);
-        /* перший рядок тримаємо разом із заголовком розділу, решту приблизно по центру */
-        y = this.s === 0 && row === 0 ? 0 : Math.max(0, Math.min(this.bottom - VIEW - 10, y - (VIEW - sec.h) / 2));
-        move(this.inner, 0, y);
+        var sec = this.sections[this.s], row, y, hint, a;
+        if (this.focused) { this.focused.classList.remove('focus'); }
+        if (!sec) { return; }
         if (sec.strip) {
-            x = Math.max(0, this.i - 3) * (sec.w + sec.gap);
-            if (this.i * (sec.w + sec.gap) < sec.x) { sec.x = this.i * (sec.w + sec.gap); } else if (x > sec.x) { sec.x = x; }
-            move(sec.box, sec.x, 0);
+            sec.offset = Math.max(this.i - sec.cols + 1, Math.min(sec.offset, this.i));
+            if (sec.items.length > sec.cols) { App.setText(sec.title.lastChild, (this.i + 1) + ' із ' + sec.items.length); }
         }
-        /* у сторінці тримаємо лише те, що поблизу екрана: пам'яті в телевізора мало */
-        for (a = 0; a < this.sections.length; a++) {
-            k = this.sections[a];
-            for (i = 0; i < k.items.length; i++) {
-                r = k.strip ? 0 : Math.floor(i / k.cols);
-                top = k.top + r * (k.h + k.gap);
-                n = k.items[i];
-                if (top > y - VIEW && top < y + VIEW * 2) {
-                    if (!n.filled) { n.filled = true; n.fill(n.node); k.box.appendChild(n.node); }
-                } else if (n.filled) {
-                    n.filled = false;
-                    k.box.removeChild(n.node);
-                    n.node.className = 'item';
-                    App.clear(n.node);
-                }
-            }
-        }
-        App.setText(this.hint, sec.items[this.i].hint || '');
-        App.toggle(this.hint, 'on', !!sec.items[this.i].hint);
+        row = sec.strip ? 0 : Math.floor(this.i / sec.cols);
+        y = sec.top + row * sec.step;
+        y = !row && y + sec.h <= VIEW ? 0 : Math.max(0, Math.min(this.bottom - 26 - VIEW, y - (VIEW - sec.h) / 2));
+        this.inner.style.top = -y + 'px';
+        for (a = 0; a < this.sections.length; a++) { render(this.sections[a], y); }
+        this.focused = sec.nodes[this.i];
+        this.focused.classList.add('focus');
+        hint = sec.hint || sec.items[this.i].hint || '';
+        App.setText(this.hint, hint);
+        App.toggle(this.hint, 'on', !!hint);
     };
 
     Screen.prototype.key = function (k) {
-        var sec = this.sections[this.s], col, to, seen;
+        var sec = this.sections[this.s], col, to, it;
+        if (this.pending) {
+            if (k === 'ok' || k === 'play') { return; }
+            this.pending = false;
+            this.ask++;
+            App.dismissToast();
+            if (k === 'back') { return; }
+        }
         if (k === 'back') { App.pop(); return; }
         if (!sec) { return; }
-        /* коли кнопку тримають, гортаємо без анімації: вона не встигає */
-        App.toggle(this.inner, 'fast', Date.now() - this.pressed < 250);
-        this.pressed = Date.now();
-        col = this.i % sec.cols;
-        if (k === 'left' && col > 0) { this.i--; }
-        else if (k === 'right' && col < sec.cols - 1 && this.i + 1 < sec.items.length) { this.i++; }
-        else if (k === 'down' && Math.floor(this.i / sec.cols) < Math.floor((sec.items.length - 1) / sec.cols)) {
+        it = sec.items[this.i];
+        col = sec.strip ? this.i - sec.offset : this.i % sec.cols;
+        if (k === 'left' && (sec.strip || col > 0) && this.i > 0) { this.i--; }
+        else if (k === 'right' && (sec.strip || col < sec.cols - 1) && this.i + 1 < sec.items.length) { this.i++; }
+        else if (k === 'down' && Math.floor(this.i / sec.cols) < sec.rows - 1) {
             this.i = Math.min(sec.items.length - 1, this.i + sec.cols);
         }
-        else if (k === 'up' && this.i >= sec.cols) { this.i -= sec.cols; }
+        else if (k === 'up' && !sec.strip && this.i >= sec.cols) { this.i -= sec.cols; }
         else if ((k === 'down' && this.sections[this.s + 1]) || (k === 'up' && this.s > 0)) {
-            seen = sec.strip ? this.i - Math.round(sec.x / (sec.w + sec.gap)) : col;
             this.s += k === 'down' ? 1 : -1;
             to = this.sections[this.s];
-            if (to.strip) { this.i = Math.min(to.items.length - 1, seen + Math.round(to.x / (to.w + to.gap))); }
-            else {
-                seen = Math.min(seen, to.cols - 1);
-                this.i = Math.min(to.items.length - 1, k === 'down' ? seen : Math.floor((to.items.length - 1) / to.cols) * to.cols + seen);
-            }
+            this.i = Math.min(to.items.length - 1, to.offset + Math.min(col, to.cols - 1) + (k === 'down' ? 0 : (to.rows - 1) * to.cols));
         }
-        else if (k === 'ok' || k === 'play') { sec.items[this.i].go(); return; }
-        else if (k === 'red' && sec.items[this.i].red) { sec.items[this.i].red(); return; }
+        else if (k === 'ok' || k === 'play') { (sec.go || it.go)(it); return; }
+        else if (k === 'red' && (sec.red || it.red)) { (sec.red || it.red)(it); return; }
         else { return; }
         this.focus();
     };
 
+    Screen.prototype.playItem = function (it) {
+        var self = this, dir = it.crumbs[it.crumbs.length - 1], ask = this.ask;
+        if (this.pending) { return; }
+        this.pending = true;
+        App.toast('Відкриваємо відео…');
+        App.Nas.folder(dir.key, function (err, data) {
+            var i;
+            if (ask !== self.ask || App.top() !== self) { return; }
+            self.pending = false;
+            App.dismissToast();
+            if (err) { App.toast(App.problem(err)); return; }
+            for (i = 0; i < data.files.length; i++) {
+                if (data.files[i].path === it.path) { App.Player.open(data.files[i], it.crumbs, data.files); return; }
+            }
+            App.toast('Цього файлу вже немає на диску');
+        });
+    };
+
     return Screen;
 }());
-
-/* Відкрити пункт «Продовжити»: знаходимо файл у його папці, щоб працювала й черга. */
-App.playItem = function (it) {
-    var dir = it.crumbs[it.crumbs.length - 1];
-    App.Nas.folder(dir.key, function (err, data) {
-        var i;
-        if (err) { App.toast(App.problem(err)); return; }
-        for (i = 0; i < data.files.length; i++) {
-            if (data.files[i].path === it.path) { App.Player.open(data.files[i], it.crumbs, data.files); return; }
-        }
-        App.toast('Цього файлу вже немає на диску');
-    });
-};

@@ -1,0 +1,46 @@
+@title: next_episode
+@context: Серії йдуть за номером, після останньої серії сезону починається наступний сезон, автоматичне ввімкнення працює.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Серія 10 після третьої, а не після першої
+    USE AddSeries
+    USE OpenSeason
+    REPEAT 3 TIMES:
+        PRESS ArrowDown
+    VERIFY that 'Виділено: Обрій · Сезон 1, серія 10' is present
+
+STEP 2: Після останньої серії сезону починається другий сезон
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E10.WEB-DL.1080p.mkv' is present
+    PRESS F8
+    VERIFY that 'Наступна серія' is present
+    VERIFY that 'Виділено: Дивитися' is present
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S02E01.mkv' is present
+
+STEP 3: Після останньої серії серіалу плеєр закривається
+    PRESS F8
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Переглянуто' is present
+
+STEP 4: Автоматичне ввімкнення наступної серії
+    REPEAT 3 TIMES:
+        PRESS ArrowUp
+    PRESS Enter
+    VERIFY that 'Субтитри' is present
+    REPEAT 7 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Далі в папці' is present
+    PRESS Enter
+    VERIFY that '1 із 4' is present
+    PRESS ArrowUp
+    VERIFY that 'Виділено: Автоматично вмикати наступне' is present
+    PRESS Enter
+    PRESS Escape
+    PRESS F8
+    VERIFY that 'Наступна серія через' is present
+    WAIT FOR 'Грає Обрій.S01E2.WEB-DL.1080p.mkv' to be visible
+    USE NoProblems
+
+DONE.

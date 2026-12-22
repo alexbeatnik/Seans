@@ -1,5 +1,5 @@
 /*
- * Людські назви з імен файлів: «Black.Sails.s04e07.XviD.BDrip.LostFilm» → «Black Sails», сезон 4, серія 7.
+ * Людські назви з імен файлів: серіал, сезон, серія, рік — без технічних подробиць релізу.
  * Коли ім'я незрозуміле, лишається таким, як є. Самі файли на диску не змінюються.
  */
 App.Name = (function () {
@@ -50,7 +50,7 @@ App.Name = (function () {
         m = /^(?:VID|IMG|MOV|PXL)[ -]?(\d{4})(\d\d)(\d\d)[ -]?(\d\d)(\d\d)/i.exec(s);
         if (m) { out.show = 'Відео ' + m[3] + '.' + m[2] + '.' + m[1] + ', ' + m[4] + ':' + m[5]; return out; }
         if (many(s, '.') > 1 && many(s, '.') > many(s, ' ')) { s = s.replace(/\./g, ' '); }
-        /* «Mystery.Spot», але не «TV3.1» і не «5. Назва» */
+        /* крапка між словами — це пробіл, а після цифри чи перед пробілом лишається */
         s = s.replace(/([^\s\d.])\.(?=[^\s.])/g, '$1 ');
         s = s.replace(/\s+/g, ' ');
         before = s;
@@ -147,7 +147,7 @@ App.Name = (function () {
             var m = /^(\d{1,3})(?:[. ]+(.*))?$/.exec(squeeze(list[n].name.replace(/_/g, ' ')));
             if (p.episode !== null) { return null; }
             if (m) { return { group: '', to: head, episode: Number(m[1]), show: '', name: title(m[2] || '') }; }
-            /* рік є в фільмів: «Critters 4 (1992)» не серія */
+            /* рік є у фільмів: число в кінці їхньої назви не номер серії */
             m = p.year ? null : /^(.*\S) (\d{1,3})$/.exec(p.show);
             return m ? { group: m[1], to: tail, episode: Number(m[2]), show: squeeze(m[1]), name: '' } : null;
         }

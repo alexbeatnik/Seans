@@ -1,0 +1,32 @@
+@title: manual_address
+@context: Диск не знайшовся сам: адресу вписують вручну, помилкова адреса дає зрозумілу відповідь.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: У мережі дисків немає
+    NAVIGATE to '{site}/?net=empty'
+    VERIFY that 'Дисків не знайдено.' is present
+    VERIFY that 'Виділено: Шукати знову' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Ввести адресу вручну' is present
+    PRESS Enter
+
+STEP 2: Адреса, за якою нікого немає
+    FILL 'Адреса диска' field with 'other.test'
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Підключитися' is present
+    PRESS Enter
+    VERIFY that 'NAS не відповідає.' is present
+
+STEP 3: Правильна адреса, вписана разом із папкою
+    PRESS ArrowUp
+    PRESS ArrowUp
+    PRESS ArrowUp
+    FILL 'Адреса диска' field with 'smb://nas.test/Кіно'
+    PRESS Enter
+    USE LogIn
+    USE NoProblems
+
+DONE.

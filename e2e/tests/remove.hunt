@@ -1,0 +1,29 @@
+@title: remove
+@context: Червона кнопка прибирає відео з «Продовжити перегляд», а папку лише після підтвердження.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Прибрати відео з переліку
+    USE AddSeries
+    USE OpenSeason
+    USE WatchTwoMinutes
+    NAVIGATE to '{site}/'
+    VERIFY that 'Прибрати з переліку' is present
+    PRESS F1
+    VERIFY that 'Моя бібліотека' is present
+    VERIFY that 'Залишилося 33 хв' is NOT present
+
+STEP 2: Прибрати папку
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS F1
+    VERIFY that 'Прибрати папку «Серіали»?' is present
+    VERIFY that 'Виділено: Не прибирати' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS F1
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Додайте папку з відео на мережевому диску.' is present
+    USE NoProblems
+
+DONE.

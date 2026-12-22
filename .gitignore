@@ -3,3 +3,5 @@ native/build/
 .DS_Store
 *.p12
 *.pass
+e2e/reports/
+e2e/screenshots/

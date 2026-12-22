@@ -1,0 +1,34 @@
+@title: long_list
+@context: Папка на 3000 відео: на екрані завжди лише кілька рядків, виділене не виходить за край, останнє відео грає.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Відкрити довгу папку
+    USE AddSeries
+    PRESS Enter
+    VERIFY that 'Виділено: Маяк' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Маяк · Сезон 1, серія 1' is present
+    REPEAT 12 TIMES:
+        PRESS ArrowDown
+    VERIFY that 'Виділено: Маяк · Сезон 1, серія 13' is present
+
+STEP 2: Донизу з затиснутою стрілкою
+    PRESS F10
+    VERIFY that 'Виділено: Маяк · Сезон 30, серія 100' is present
+    PRESS Enter
+    VERIFY that 'Грає Маяк.S30E100.mkv' is present
+
+STEP 3: Меню «Далі в папці» і повернення на те саме місце
+    REPEAT 7 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Далі в папці' is present
+    PRESS Enter
+    VERIFY that '3000 із 3000' is present
+    PRESS Escape
+    PRESS F4
+    VERIFY that 'Виділено: Маяк · Сезон 30, серія 100' is present
+    VERIFY that 'Прочитано переліків: 2' is present
+    USE NoProblems
+
+DONE.

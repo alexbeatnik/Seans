@@ -1,0 +1,29 @@
+@title: resume
+@context: Відео продовжується з місця зупинки: з папки, з головної й після перезапуску апки.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Дві хвилини першої серії
+    USE AddSeries
+    USE OpenSeason
+    USE WatchTwoMinutes
+    VERIFY that 'Залишилося 33 хв' is present
+    VERIFY that 'Виділено: Обрій · Сезон 1, серія 1' is present
+
+STEP 2: Після перезапуску головна пропонує продовжити
+    NAVIGATE to '{site}/'
+    VERIFY that 'Ви дивилися' is present
+    VERIFY that 'Залишилося 33 хв' is present
+    PRESS Enter
+    VERIFY that 'Продовжуємо з 2:00, де ви зупинилися' is present
+    VERIFY that 'з місця 2:00' is present
+
+STEP 3: «Назад» спершу ховає панель, потім повертає на головну
+    PRESS Escape
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    PRESS Escape
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Ви дивилися' is present
+    USE NoProblems
+
+DONE.

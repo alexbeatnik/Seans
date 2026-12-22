@@ -1,0 +1,18 @@
+@title: unsupported
+@context: Файл, який телевізор не грає: зрозуміле пояснення й повернення до папки.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Відкрити зіпсований файл
+    USE AddMovies
+    PRESS Enter
+    VERIFY that 'Виділено: Драми' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Зіпсоване' is present
+    PRESS Enter
+    VERIFY that 'Телевізор не підтримує формат цього файлу' is present
+    PRESS Escape
+    VERIFY that 'Виділено: Зіпсоване' is present
+    USE NoProblems
+
+DONE.

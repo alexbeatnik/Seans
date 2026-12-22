@@ -1,0 +1,22 @@
+@title: late_reply
+@context: Диск відповідає повільно: якщо людина передумала й натиснула «Назад», відео саме не вмикається.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+@var: {start} = /?net=slow
+
+STEP 1: Почати серію
+    USE AddSeries
+    USE OpenSeason
+    USE WatchTwoMinutes
+    NAVIGATE to '{site}/?net=slow'
+    VERIFY that 'Ви дивилися' is present
+
+STEP 2: Передумати, доки диск мовчить
+    PRESS F11
+    VERIFY that 'Плеєр вимкнено' is present
+    WAIT 1.5
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Ви дивилися' is present
+    USE NoProblems
+
+DONE.

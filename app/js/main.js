@@ -15,10 +15,24 @@
         if (s.show) { s.show(); }
     }
 
-    App.push = function (s) { stack.push(s); draw(); };
-    App.reset = function (s) { stack = [s]; draw(); };
+    App.push = function (s) {
+        var last = App.top();
+        if (last && last.hide) { last.hide(); }
+        stack.push(s);
+        draw();
+    };
+    App.reset = function (s) {
+        stack.forEach(function (old) { if (old.hide) { old.hide(); } });
+        stack = [s];
+        draw();
+    };
     App.pop = function () {
-        if (stack.length > 1) { stack.pop(); draw(); return; }
+        if (stack.length > 1) {
+            if (App.top().hide) { App.top().hide(); }
+            stack.pop();
+            draw();
+            return;
+        }
         if (Date.now() - leaving < 4000) {
             try { tizen.application.getCurrentApplication().exit(); } catch (e) { /* не телевізор */ }
             return;

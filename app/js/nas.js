@@ -9,7 +9,11 @@ App.Nas = (function () {
     var SFM = { '\uF020': '"', '\uF021': '*', '\uF022': '/', '\uF023': '<', '\uF024': '>', '\uF025': '?', '\uF026': '\\', '\uF027': '|', '\uF028': ' ', '\uF029': '.' };
     var base = '', dead = false, waiting = [], timer = null, tries = 0, nases = [], folders = [], cache = {}, moved = {};
 
-    function read(k) { try { return JSON.parse(App.store.get(k)) || []; } catch (e) { return []; } }
+    function read(k) {
+        var list;
+        try { list = JSON.parse(App.store.get(k)); } catch (e) { return []; }
+        return Array.isArray(list) ? list : [];
+    }
     function write() {
         App.store.set('nas', JSON.stringify(nases));
         App.store.set('folders', JSON.stringify(folders));
@@ -59,6 +63,7 @@ App.Nas = (function () {
     function up(url) {
         var left = nases.length;
         clearTimeout(timer);
+        dead = false;
         base = url;
         function one() { if (left-- <= 0) { flush(); } }
         nases.forEach(function (n) { raw('POST', '/nas', form(n), one); });
@@ -119,7 +124,7 @@ App.Nas = (function () {
 
     /* Природний порядок, як у «Здибанці»: «Серія 2» перед «Серія 10». */
     function natural(a, b) {
-        var x = a.name.toLowerCase().split(/(\d+)/), y = b.name.toLowerCase().split(/(\d+)/), i, d;
+        var x = a.parts, y = b.parts, i, d;
         for (i = 0; i < Math.min(x.length, y.length); i++) {
             d = i % 2 ? x[i] - y[i] : x[i].localeCompare(y[i]);
             if (d) { return d; }
@@ -127,13 +132,31 @@ App.Nas = (function () {
         return x.length - y.length;
     }
 
+    function sortNames(list) {
+        list.forEach(function (f) { f.parts = f.name.toLowerCase().split(/(\d+)/); });
+        list.sort(natural);
+        list.forEach(function (f) { f.parts = null; });
+    }
+
     /* Субтитри поруч: «Фільм.srt», «Фільм.uk.srt» до «Фільм.mkv» */
+    function indexSubs(items) {
+        var index = Object.create(null);
+        items.forEach(function (x) {
+            var name = x.name.toLowerCase(), dot, stem;
+            if (x.dir || x.size >= 5e6 || !/\.srt$/.test(name) || HIDDEN.test(name)) { return; }
+            for (dot = name.indexOf('.'); dot >= 0; dot = name.indexOf('.', dot + 1)) {
+                stem = name.slice(0, dot);
+                if (!index[stem]) { index[stem] = []; }
+                index[stem].push(x.name);
+            }
+        });
+        return index;
+    }
+
     function subsFor(name, key, srt) {
         var stem = name.replace(/\.[^.]+$/, '').toLowerCase();
-        return srt.filter(function (s) {
-            var t = s.toLowerCase();
-            return t.indexOf(stem) === 0 && t.charAt(stem.length) === '.';
-        }).map(function (s) {
+        if (!srt[stem]) { return null; }
+        return srt[stem].map(function (s) {
             var mark = s.slice(stem.length + 1).replace(/\.?srt$/i, '');
             return { key: key + '/' + s, lang: App.Lang.code(mark.split(/[.\s_-]/)[0]), mark: mark, forced: /forced|форс/i.test(mark) };
         });
@@ -211,12 +234,12 @@ App.Nas = (function () {
     }
 
     function load(key, cb) {
-        var hit = cache[key];
-        if (hit && Date.now() - hit.time < 60000) { cb(null, hit.data); return; }
+        var now = Date.now(), hit = cache[key], original = cache;
+        if (hit && now - hit.time < 60000) { hit.used = now; cb(null, hit.data); return; }
         send('GET', '/list/' + url(key), null, function (err, list) {
             var data = { dirs: [], files: [] }, srt;
             if (err) { cb(err); return; }
-            srt = list.items.filter(function (x) { return !x.dir && /\.srt$/i.test(x.name) && x.size < 5e6; }).map(function (x) { return x.name; });
+            srt = indexSubs(list.items);
             list.items.forEach(function (x) {
                 var path = key + '/' + x.name, name = shown(x.name);
                 if (HIDDEN.test(x.name)) { return; }
@@ -232,16 +255,31 @@ App.Nas = (function () {
                 data.dirs[i].sub = n.sub;
                 data.dirs[i].name = n.title + ' ' + n.sub;
             });
-            data.dirs.sort(natural);
+            sortNames(data.dirs);
             App.Name.files(data.files).forEach(function (n, i) {
                 data.files[i].title = n.label;
                 data.files[i].info = n;
                 data.files[i].name = n.episode === null ? n.label : [n.title, n.season, n.episode, n.label].join(' ');
             });
-            data.files.sort(natural);
-            cache[key] = { time: Date.now(), data: data };
+            sortNames(data.files);
+            if (cache === original) { remember(key, data); }
             cb(null, data);
         });
+    }
+
+    /* Поточна папка й дві сусідні. При переході звільняємо старі переліки. */
+    function remember(key, data) {
+        var now = Date.now(), keys;
+        keys = Object.keys(cache).filter(function (k) {
+            if (now - cache[k].time < 60000 && k !== key) { return true; }
+            delete cache[k];
+            return false;
+        });
+        if (keys.length >= 3) {
+            keys.sort(function (a, b) { return cache[a].used - cache[b].used; });
+            delete cache[keys[0]];
+        }
+        cache[key] = { time: now, used: now, data: data };
     }
 
     /* ---------- NAS і додані папки ---------- */

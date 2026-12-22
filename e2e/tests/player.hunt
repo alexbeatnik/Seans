@@ -1,0 +1,43 @@
+@title: player
+@context: Пауза, вибір звуку на паузі, субтитри з диска, невдала перемотка.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Звук, вибраний на паузі, вмикається разом із відео
+    USE AddSeries
+    USE OpenSeason
+    PRESS Enter
+    VERIFY that 'Субтитри' is present
+    PRESS Enter
+    VERIFY that 'Пауза Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    REPEAT 5 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Звук' is present
+    PRESS Enter
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Доріжка 2' is present
+    PRESS Enter
+    VERIFY that 'Доріжка звуку 1 з місця 0:00' is present
+    PRESS F2
+    VERIFY that 'Доріжка звуку 2 з місця 0:00' is present
+
+STEP 2: Субтитри з файлу поруч
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Субтитри' is present
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Субтитри з диска' is present
+
+STEP 3: Невдала перемотка лишає відео на місці
+    PRESS F9
+    PRESS F6
+    VERIFY that 'Не вдалося перемотати відео' is present
+    VERIFY that 'Годинник 0:00 / 35:00' is present
+    PRESS F9
+    PRESS F6
+    VERIFY that 'Годинник 1:00 / 35:00' is present
+    PRESS F4
+    USE NoProblems
+
+DONE.

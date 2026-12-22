@@ -1,0 +1,9 @@
+{
+  "browser": "chromium",
+  "browser_args": ["--window-size=1920,1167"],
+  "headless": true,
+  "timeout": 5000,
+  "screenshot": "on-fail",
+  "workers": 4,
+  "locale": "uk-UA"
+}

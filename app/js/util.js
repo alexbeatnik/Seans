@@ -43,20 +43,18 @@ App.timeAt = function (ms) {
     return App.two(Math.floor(m / 60) % 24) + ':' + App.two(m % 60);
 };
 
-/*
- * Обкладинка без жодного завантаження: колір серіалу чи фільму й напис.
- * Серія — великий номер, фільм — назва; bare — лише знак відтворення (назва стоїть поруч).
- */
-App.cover = function (info, bare) {
-    var e, n = 0, i, t = info.title, ep = info.episode !== null && info.episode !== undefined;
-    for (i = 0; i < t.length; i++) { n = (n * 31 + t.charCodeAt(i)) % 9973; }
-    e = App.el('span', 'thumb c' + n % 8);
-    if (ep) {
-        e.appendChild(App.el('span', 'cover_no', info.episode));
-        e.appendChild(App.el('span', 'cover_of', info.season ? 'Сезон ' + info.season : 'Серія'));
-    } else if (bare) { e.appendChild(App.icon('play', 72, 'cover_play')); }
-    else { e.appendChild(App.el('span', 'cover_name' + (t.length > 34 ? ' long' : ''), t)); }
-    return e;
+App.footer = function (page) {
+    var foot = App.el('div', 'foot'), hint = App.el('span', 'hint');
+    function key(symbol, label) {
+        foot.appendChild(App.el('b', '', symbol));
+        foot.appendChild(App.el('span', '', label));
+    }
+    key('↑ ↓ ← →', 'Навігація');
+    key('OK', 'Вибрати');
+    key('↩', 'Назад');
+    foot.appendChild(hint);
+    page.appendChild(foot);
+    return hint;
 };
 
 App.store = {
@@ -66,6 +64,11 @@ App.store = {
             if (v) { window.localStorage.setItem('hc.' + k, v); } else { window.localStorage.removeItem('hc.' + k); }
         } catch (e) { /* сховище недоступне: працюємо до закриття апки */ }
     }
+};
+
+App.dismissToast = function () {
+    clearTimeout(App.toastTimer);
+    document.getElementById('toast').className = '';
 };
 
 App.toast = function (text) {

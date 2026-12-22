@@ -1,0 +1,56 @@
+@title: home
+@context: Головна з кількома недодивленими відео: найновіше вгорі, решта рядком нижче, стрілки ведуть між переліком і папками.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Почати чотири фільми
+    USE AddMovies
+    PRESS Enter
+    VERIFY that 'Виділено: Драми' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Тиха ніч' is present
+    SET {file} = Тиха ніч (2002).mp4
+    USE WatchTwoMinutes
+    PRESS Escape
+    PRESS ArrowRight
+    PRESS Enter
+    VERIFY that 'Виділено: Зимова ніч' is present
+    SET {file} = Зимова ніч (2003).mp4
+    USE WatchTwoMinutes
+    PRESS Escape
+    PRESS ArrowRight
+    PRESS Enter
+    VERIFY that 'Виділено: Весела ніч' is present
+    SET {file} = Весела ніч (2001).mp4
+    USE WatchTwoMinutes
+    PRESS Escape
+    PRESS ArrowDown
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Літо' is present
+    SET {file} = Літо (2019).mkv
+    USE WatchTwoMinutes
+
+STEP 2: Найновіше вгорі, решта рядком нижче
+    NAVIGATE to '{site}/'
+    VERIFY that 'Виділено: Ви дивилисяЛіто' is present
+    VERIFY that 'Продовжити перегляд' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Весела ніч' is present
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Зимова ніч' is present
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Тиха ніч' is present
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Тиха ніч' is present
+
+STEP 3: Папки під переліком і назад
+    PRESS ArrowDown
+    REPEAT 3 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Скинути історію' is present
+    PRESS ArrowUp
+    PRESS ArrowUp
+    VERIFY that 'Виділено: Ви дивилисяЛіто' is present
+    USE NoProblems
+
+DONE.

@@ -1,0 +1,43 @@
+@title: history_reset
+@context: «Скинути історію» спершу перепитує, стирає позначки й місця зупинок, а вхід і папки лишає. Пошкоджені записи не заважають.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+@var: {start} = /?seed=broken
+
+STEP 1: Є що скидати
+    USE AddSeries
+    VERIFY that 'Скинути історію' is NOT present
+    USE OpenSeason
+    USE WatchTwoMinutes
+    REPEAT 3 TIMES:
+        PRESS Escape
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS ArrowRight
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Скинути історію' is present
+
+STEP 2: Перша відповідь безпечна
+    PRESS Enter
+    VERIFY that 'Скинути історію перегляду?' is present
+    VERIFY that 'Виділено: Не скидати' is present
+    PRESS Enter
+    VERIFY that 'Залишилося 33 хв' is present
+
+STEP 3: Скинути
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Історію перегляду скинуто' is present
+    VERIFY that 'Моя бібліотека' is present
+    VERIFY that 'Скинути історію' is NOT present
+
+STEP 4: Після перезапуску історії немає, а вхід і папка є
+    NAVIGATE to '{site}/'
+    VERIFY that 'Моя бібліотека' is present
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS ArrowRight
+    PRESS Enter
+    VERIFY that 'Спільні папки на диску' is present
+    USE NoProblems
+
+DONE.

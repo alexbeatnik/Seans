@@ -1,0 +1,36 @@
+@title: cache
+@context: Недавні папки відкриваються без нового читання з диска, але в пам'яті лишається не більше трьох.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Три папки поспіль
+    USE AddMovies
+    PRESS Enter
+    VERIFY that 'Виділено: Драми' is present
+    VERIFY that 'Прочитано переліків: 1' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Тиха ніч' is present
+    PRESS Escape
+    PRESS ArrowRight
+    PRESS Enter
+    VERIFY that 'Виділено: Зимова ніч' is present
+    PRESS Escape
+    PRESS ArrowRight
+    PRESS Enter
+    VERIFY that 'Виділено: Весела ніч' is present
+    PRESS Escape
+    VERIFY that 'Прочитано переліків: 4' is present
+
+STEP 2: Недавня папка вже в пам'яті, давню читаємо знову
+    PRESS ArrowLeft
+    PRESS Enter
+    VERIFY that 'Виділено: Зимова ніч' is present
+    VERIFY that 'Прочитано переліків: 4' is present
+    PRESS Escape
+    PRESS ArrowLeft
+    PRESS Enter
+    VERIFY that 'Виділено: Тиха ніч' is present
+    VERIFY that 'Прочитано переліків: 5' is present
+    USE NoProblems
+
+DONE.

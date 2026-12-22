@@ -1,0 +1,65 @@
+@title: flows
+@context: Спільні кроки. Керування лише кнопками пульта: стрілки, OK (Enter), «Назад» (Escape); F1 червона, F2 ▶, F3 ⏸, F4 ⏹, F6 ⏩, F7 ⏪, F8 дограти відео до кінця, F9 зламати перемотку, F10 тримати ↓, F11 «OK» і одразу «Назад».
+@var: {start} = /
+@var: {file} = Обрій.S01E1.WEB-DL.1080p.mkv
+@export: Start, LogIn, AddSeries, AddMovies, OpenSeason, WatchTwoMinutes, NoProblems
+
+STEP Start:
+    NAVIGATE to '{site}{start}'
+    VERIFY that 'Виділено: Домашній диск' is present
+    PRESS Enter
+    VERIFY that 'Вхід на Домашній диск' is present
+
+STEP LogIn:
+    PRESS Enter
+    TYPE 'olena' into the 'Логін' field
+    PRESS Enter
+    PRESS Enter
+    TYPE 'stand' into the 'Пароль' field
+    PRESS Enter
+    VERIFY that 'Виділено: Підключитися' is present
+    PRESS Enter
+    VERIFY that 'Спільні папки на диску' is present
+
+STEP AddSeries:
+    USE Start
+    USE LogIn
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Додати цю папку' is present
+    PRESS Enter
+    VERIFY that 'Папку «Серіали» додано' is present
+    VERIFY that 'Моя бібліотека' is present
+
+STEP AddMovies:
+    USE Start
+    USE LogIn
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Кіно' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Додати цю папку' is present
+    PRESS Enter
+    VERIFY that 'Папку «Кіно» додано' is present
+
+STEP OpenSeason:
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Маяк' is present
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Обрій' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Сезон 1' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Обрій · Сезон 1, серія 1' is present
+
+STEP WatchTwoMinutes:
+    PRESS Enter
+    VERIFY that 'Грає {file}' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+
+STEP NoProblems:
+    VERIFY that 'Помилок немає' is present

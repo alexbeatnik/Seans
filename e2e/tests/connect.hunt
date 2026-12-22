@@ -1,0 +1,30 @@
+@title: connect
+@context: Перший запуск: апка сама знаходить диск, не приймає чужий пароль, а з правильним додає папку. Після перезапуску папка на місці.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Диск знайдено в мережі, вхід без пароля не проходить
+    USE Start
+    PRESS ArrowDown
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Підключитися' is present
+    PRESS Enter
+    VERIFY that 'NAS не пускає гостей: впишіть логін і пароль.' is present
+    PRESS ArrowUp
+    PRESS ArrowUp
+
+STEP 2: Вхід із паролем і вибір папки
+    USE LogIn
+    PRESS Enter
+    VERIFY that 'Тут відео: 0, папок: 3' is present
+    PRESS Enter
+    VERIFY that 'Папку «Серіали» додано' is present
+    VERIFY that 'Тут з’являться відео, які ви почали дивитися.' is present
+
+STEP 3: Після перезапуску все на місці
+    NAVIGATE to '{site}/'
+    VERIFY that 'Виділено: Серіали' is present
+    VERIFY that 'Скинути історію' is NOT present
+    USE NoProblems
+
+DONE.

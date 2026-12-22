@@ -12,7 +12,10 @@ App.History = (function () {
             for (i = 0; i < localStorage.length; i++) {
                 k = localStorage.key(i);
                 if (k.indexOf(PREFIX) === 0) {
-                    r = JSON.parse(localStorage.getItem(k));
+                    try { r = JSON.parse(localStorage.getItem(k)); } catch (bad) { continue; }
+                    if (!r || !Array.isArray(r.crumbs) || !r.crumbs.length ||
+                            !r.crumbs.every(function (c) { return c && typeof c.key === 'string'; })) { continue; }
+                    if (r.next && typeof r.next.path !== 'string') { r.next = null; }
                     r.path = k.slice(PREFIX.length);
                     rows[r.path] = r;
                     all.push(r);
@@ -66,6 +69,25 @@ App.History = (function () {
         }
     }
 
+    function any() {
+        var k;
+        for (k in rows) { if (rows.hasOwnProperty(k)) { return true; } }
+        return false;
+    }
+
+    /* Стирає лише записи перегляду: вхід, папки й вибір звуку та субтитрів лежать під іншими ключами. */
+    function clear() {
+        var i, k, keys = [];
+        rows = {};
+        try {
+            for (i = 0; i < localStorage.length; i++) {
+                k = localStorage.key(i);
+                if (k.indexOf(PREFIX) === 0) { keys.push(k); }
+            }
+            keys.forEach(function (key) { localStorage.removeItem(key); });
+        } catch (e) { /* сховище недоступне: історії в ньому й немає */ }
+    }
+
     function recent() {
         var all = [], k;
         for (k in rows) { if (rows.hasOwnProperty(k)) { all.push(rows[k]); } }
@@ -110,8 +132,11 @@ App.History = (function () {
         App.Nas.folder(dir.key, function (err, data) {
             var i, at = -1;
             if (err) { cb(null); return; }
-            for (i = 0; i < data.files.length; i++) { if (data.files[i].path === path) { at = i; } }
+            for (i = 0; i < data.files.length; i++) { if (data.files[i].path === path) { at = i; break; } }
             if (at < 0) { cb(null); return; }
+            if (top) {
+                while (data.files[at + 1] && seen(rows[data.files[at + 1].path])) { at++; }
+            }
             if (data.files[at + 1]) { cb(data.files[at + 1], crumbs); return; }
             if (!parent || dir.key === top) { cb(null); return; }
             App.Nas.folder(parent.key, function (e, up) {
@@ -129,9 +154,13 @@ App.History = (function () {
 
     /* «Продовжити дивитися» в папці: серія, на якій зупинилися в ній чи у вкладених, або наступна після переглянутої. */
     function continueIn(key, cb) {
-        var first = recent().filter(function (r) {
-            return r.crumbs.some(function (c) { return c.key === key; });
-        })[0], been = {};
+        var first = null, been = {}, k, r;
+        function matches(c) { return c.key === key; }
+        for (k in rows) {
+            if (!rows.hasOwnProperty(k)) { continue; }
+            r = rows[k];
+            if ((!first || r.at > first.at) && r.crumbs.some(matches)) { first = r; }
+        }
         function step(file, crumbs, row, after) {
             if (!row || !row.done || (row !== first && !seen(row))) { cb(item(file, crumbs, row, after)); return; }
             been[file.path] = true;
@@ -144,5 +173,5 @@ App.History = (function () {
         step(first, first.crumbs, first, '');
     }
 
-    return { init: init, of: of, save: save, forget: forget, continueList: continueList, continueIn: continueIn, fileAfter: fileAfter };
+    return { init: init, of: of, save: save, forget: forget, any: any, clear: clear, continueList: continueList, continueIn: continueIn, fileAfter: fileAfter };
 }());

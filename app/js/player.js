@@ -107,13 +107,13 @@ App.Player = (function () {
     function open(file, crumbs, files) {
         var at = -1, i, w, info, me = ++run;
         if (S) { release(); }
-        for (i = 0; i < files.length; i++) { if (files[i].path === file.path) { at = i; } }
+        for (i = 0; i < files.length; i++) { if (files[i].path === file.path) { at = i; break; } }
         w = App.History.of(file);
         S = {
             file: file, crumbs: crumbs, files: files, at: at, duration: w ? w.duration : 0, time: 0, target: null, sent: -1e9,
             paused: false, ready: false, seeking: false, over: false, audio: [], subs: [], sub: null, cues: null,
             buttons: [], b: 0, row: 1, shown: true, menu: null, card: null, follow: null, presses: 0,
-            from: w && !w.done && w.position > 5000 ? w.position : 0
+            from: w && !w.done && w.position >= 5000 ? w.position : 0
         };
         if (!ui) { ui = build(); }
         if (App.top() !== ui) { App.push(ui); }
@@ -128,11 +128,14 @@ App.Player = (function () {
         ui.resume.style.display = S.from ? 'inline-block' : 'none';
         S.time = S.from;
         busy(true);
+        if (at >= 0 && files[at + 1]) { S.follow = { file: files[at + 1], crumbs: crumbs }; }
         drawActions();
         reveal(1);
-        App.History.fileAfter(file.path, crumbs, null, function (next, where) {
-            if (me === run && next) { S.follow = { file: next, crumbs: where }; drawActions(); }
-        });
+        if (!S.follow && crumbs.length > 1) {
+            App.History.fileAfter(file.path, crumbs, null, function (next, where) {
+                if (me === run && next) { S.follow = { file: next, crumbs: where }; drawActions(); }
+            });
+        }
         start(me);
     }
 
@@ -152,8 +155,15 @@ App.Player = (function () {
             p.setDisplayRect(0, 0, 1920, 1080);
             quiet(function () { p.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX'); });
             p.prepareAsync(mine(function () {
-                S.duration = p.getDuration() || S.duration;
-                if (S.from) { p.seekTo(S.from, mine(begin), mine(begin)); } else { begin(); }
+                var duration = quiet(function () { return p.getDuration(); });
+                if (duration > 0) { S.duration = duration; }
+                if (!S.from) { begin(); return; }
+                function fromStart() {
+                    S.time = 0;
+                    hideResume();
+                    begin();
+                }
+                try { p.seekTo(S.from, mine(begin), mine(fromStart)); } catch (e) { fromStart(); }
             }), mine(function (e) { fail(reason(e && (e.name || e.message))); }));
         } catch (e) { fail(reason(e && e.name)); }
     }
@@ -180,7 +190,7 @@ App.Player = (function () {
         if (!S || !S.ready || S.over) { return; }
         if (S.target === null && !S.seeking) {
             t = quiet(function () { return av().getCurrentTime(); });
-            if (typeof t === 'number') { S.time = t; }
+            if (typeof t === 'number' && t >= 0) { S.time = t; }
         }
         if (S.cues) { App.setText(ui.subs, App.Subs.at(S.cues, S.time)); }
         if (S.shown) { progress(); }
@@ -190,7 +200,7 @@ App.Player = (function () {
     /* Місце в історії: раз на 10 секунд, на паузі, на виході й наприкінці. */
     function save(position) {
         var t = position === undefined ? S.time : position;
-        if (!S.duration || S.over) { return; }
+        if (!S.duration || S.over || !S.ready) { return; }
         S.sent = t;
         App.History.save(S.file, S.crumbs, t, S.duration, S.at >= 0 ? S.files[S.at + 1] : null);
     }
@@ -200,6 +210,7 @@ App.Player = (function () {
         if (S.seeking || S.target !== null) { S.toggleLater = !S.toggleLater; return; }
         try { if (S.paused) { av().play(); } else { av().pause(); } } catch (e) { return; }
         S.paused = !S.paused;
+        applyAudio();
         ui.center.style.display = S.paused ? 'block' : 'none';
         if (S.paused) { save(); }
         drawActions();
@@ -223,21 +234,22 @@ App.Player = (function () {
     /* AVPlay не приймає нових команд, поки перемотує, тому запити йдуть по одному. */
     function commit() {
         var me = run, to;
-        if (!S || S.seeking || S.target === null) { return; }
+        if (!S || !S.ready || S.over || S.seeking || S.target === null) { return; }
         to = S.target;
         S.seeking = true;
         busy(true);
-        function done() {
-            if (me !== run || !S) { return; }
+        function done(ok) {
+            if (me !== run || !S || !S.ready || S.over) { return; }
             S.seeking = false;
-            S.time = to;
+            if (ok) { S.time = to; } else { App.toast('Не вдалося перемотати відео'); }
             if (S.target !== to) { commit(); return; }
             S.target = null;
             busy(false);
             progress();
             if (S.toggleLater) { S.toggleLater = false; toggle(); }
+            applyAudio();
         }
-        try { av().seekTo(Math.floor(to), done, done); } catch (e) { done(); }
+        try { av().seekTo(Math.floor(to), function () { done(true); }, function () { done(false); }); } catch (e) { done(false); }
     }
 
     function release() {
@@ -266,12 +278,15 @@ App.Player = (function () {
     }
 
     function goNext() {
-        var f = S.follow;
-        if (!f) { return; }
+        var f = S.follow, me = run;
+        if (!f || S.advancing) { return; }
+        clearInterval(S.count);
+        S.advancing = true;
         /* пішли далі, отже, цю серію переглянуто, як у «Здибанці» */
         if (!S.over) { save(S.duration); }
+        if (f.crumbs === S.crumbs) { open(f.file, f.crumbs, S.files); return; }
         App.Nas.folder(f.crumbs[f.crumbs.length - 1].key, function (err, data) {
-            open(f.file, f.crumbs, err ? [f.file] : data.files);
+            if (me === run && S) { open(f.file, f.crumbs, err ? [f.file] : data.files); }
         });
     }
 
@@ -314,7 +329,7 @@ App.Player = (function () {
         ui.card.appendChild(ui.cardHead);
         ui.card.appendChild(App.el('strong', '', title));
         S.card = { i: 0, list: list.map(function (b) {
-            var e = App.el('div', 'btn item', '');
+            var e = App.el('div', 'btn');
             if (b.icon) { e.appendChild(App.icon(b.icon, 30)); }
             e.appendChild(document.createTextNode(b.text));
             e.go = b.go;
@@ -359,13 +374,21 @@ App.Player = (function () {
         drawActions();
     }
 
+    function applyAudio() {
+        var i = S.pendingAudio;
+        if (i === undefined || S.paused || S.seeking) { return; }
+        S.pendingAudio = undefined;
+        setAudio(i);
+    }
+
     function setAudio(i) {
-        if (S.seeking) { setTimeout(function () { if (S) { setAudio(i); } }, 300); return; }
+        if (S.seeking || S.paused) { S.pendingAudio = i; return; }
         try { av().setSelectTrack('AUDIO', S.audio[i].index); S.audioAt = i; } catch (e) { App.toast('Телевізор не перемкнув звук'); }
     }
 
     function setSubs(s) {
         var me = run;
+        clearTimeout(S.subTimer);
         S.sub = s;
         S.cues = null;
         App.setText(ui.subs, '');
@@ -396,9 +419,9 @@ App.Player = (function () {
         clearTimeout(S.idle);
         if (kind === 'audio') {
             m.title = 'Звук';
-            m.i = S.audioAt || 0;
+            m.i = S.pendingAudio === undefined ? S.audioAt : S.pendingAudio;
             m.rows = S.audio.map(function (a, n) {
-                return { text: a.label, on: n === S.audioAt, go: function () { setAudio(n); App.store.set('audio', a.lang); closeMenu(); } };
+                return { text: a.label, on: n === m.i, go: function () { setAudio(n); App.store.set('audio', a.lang); closeMenu(); } };
             });
         } else if (kind === 'subs') {
             m.title = 'Субтитри';
@@ -414,21 +437,29 @@ App.Player = (function () {
                 App.store.set('autoplay', App.store.get('autoplay') === 'on' ? '' : 'on');
                 m.rows[0].on = App.store.get('autoplay') === 'on';
                 drawMenu();
-            } }].concat(S.files.map(function (f, n) {
-                var w = App.History.of(f), now = n === S.at;
-                return {
-                    n: n + 1, text: f.title, now: now, seen: !!(w && w.seen), at: !now && w && !w.done ? App.clock(w.position) : '',
-                    go: function () {
-                        if (now) { closeMenu(); return; }
-                        save();
-                        open(f, S.crumbs, S.files);
-                    }
-                };
-            }));
+            } }];
         }
+        m.length = kind === 'queue' ? S.files.length + 1 : m.rows.length;
         S.menu = m;
         drawMenu();
         ui.panel.style.display = 'block';
+    }
+
+    /* Черга може містити тисячі відео. Опис потрібен лише для видимих пунктів. */
+    function menuRow(m, i) {
+        var f, w, now;
+        if (m.rows[i]) { return m.rows[i]; }
+        f = S.files[i - 1];
+        w = App.History.of(f);
+        now = i - 1 === S.at;
+        return {
+            n: i, text: f.title, now: now, seen: !!(w && w.seen), at: !now && w && !w.done ? App.clock(w.position) : '',
+            go: function () {
+                if (now) { closeMenu(); return; }
+                save();
+                open(f, S.crumbs, S.files);
+            }
+        };
     }
 
     function drawMenu() {
@@ -436,9 +467,9 @@ App.Player = (function () {
         App.clear(ui.panel);
         if (m.sub) { h.appendChild(App.el('small', '', m.sub)); }
         ui.panel.appendChild(h);
-        from = Math.max(0, Math.min(m.i - 4, m.rows.length - 10));
-        for (i = from; i < Math.min(m.rows.length, from + 10); i++) {
-            r = m.rows[i];
+        from = Math.max(0, Math.min(m.i - 4, m.length - 10));
+        for (i = from; i < Math.min(m.length, from + 10); i++) {
+            r = menuRow(m, i);
             e = App.el('div', 'panel_row' + (i === m.i ? ' focus' : '') + (r.seen ? ' seen' : '') + (r.now ? ' now' : ''));
             if (r.n) { e.appendChild(App.el('small', 'num', r.n)); }
             if (r.check) { e.appendChild(App.el('span', 'switch' + (r.on ? ' on' : ''))); }
@@ -461,6 +492,7 @@ App.Player = (function () {
     function key(k) {
         var c, m;
         if (!S) { return; }
+        if (k === 'stop') { leave(); return; }
         if (S.card) {
             c = S.card;
             if (k === 'back') { c.list[c.list.length - 1].go(); return; }
@@ -473,13 +505,13 @@ App.Player = (function () {
         if (S.menu) {
             m = S.menu;
             if (k === 'back' || k === 'left') { closeMenu(); return; }
-            if (k === 'ok') { m.rows[m.i].go(); return; }
+            if (k === 'ok') { menuRow(m, m.i).go(); return; }
             if (k === 'up') { m.i = Math.max(0, m.i - 1); }
-            if (k === 'down') { m.i = Math.min(m.rows.length - 1, m.i + 1); }
+            if (k === 'down') { m.i = Math.min(m.length - 1, m.i + 1); }
             if (k === 'up' || k === 'down') { drawMenu(); return; }
         }
+        if (!S.ready && k !== 'back') { return; }
         if (k === 'playpause' || (k === 'play' && S.paused) || (k === 'pause' && !S.paused)) { toggle(); return; }
-        if (k === 'stop') { leave(); return; }
         if (k === 'ff' || k === 'rw') { jump(k === 'ff' ? 60 : -60); return; }
         if (k === 'back') { if (S.shown && !S.paused && S.ready) { hide(); } else { leave(); } return; }
         if (!S.shown) {

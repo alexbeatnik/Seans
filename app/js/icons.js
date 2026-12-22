@@ -15,6 +15,9 @@ App.icon = (function () {
         server: '<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7.5 7.5h.1M7.5 16.5h.1"/>',
         clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',
         settings: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+        arrow: '<path d="M9 5l7 7-7 7"/>',
+        search: '<circle cx="10" cy="10" r="6.8"/><path d="M15 15l6 6"/>',
+        folderSolid: '<path ' + F + ' d="M2 7V6q0-2 2-2h5l2 2h9q2 0 2 2H2zm0 2h20v9q0 2-2 2H4q-2 0-2-2z"/>',
         restart: '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5"/><path d="M3.5 3.5v5h5"/>'
     };
     return function (name, size, cls) {

@@ -12,11 +12,11 @@
     };
 
     /* Вікно з полями й кнопками, по яких ходять стрілками. */
-    function panel(title, text, icon) {
+    function panel(title, text) {
         var s = { el: App.el('div', 'page'), box: App.el('div', 'panel'), items: [], i: 0 };
+        App.footer(s.el);
+        s.el.appendChild(App.el('div', 'cinema'));
         s.el.appendChild(s.box);
-        s.box.appendChild(App.el('div', 'panel_ico'));
-        s.box.lastChild.appendChild(App.icon(icon || 'server', 54));
         s.box.appendChild(App.el('h1', '', title));
         s.note = App.el('p', '', text || '');
         s.box.appendChild(s.note);
@@ -34,10 +34,22 @@
             e.placeholder = label;
             return add(e, function () { e.focus(); });
         };
-        s.button = function (label, go) { return add(App.el('div', 'btn', label), go); };
+        s.button = function (label, go, icon) {
+            var b = App.el('div', 'btn');
+            if (icon) { b.appendChild(App.icon(icon, 36)); }
+            b.appendChild(App.el('b', '', label));
+            b.appendChild(App.icon('arrow', 30, 'arrow'));
+            return add(b, go);
+        };
         s.clear = function () { s.items.forEach(function (e) { s.box.removeChild(e); }); s.items = []; s.i = 0; };
         s.say = function (t, bad, wait) { App.setText(s.note, t); App.toggle(s.note, 'bad', bad); App.toggle(s.box, 'waiting', wait); };
-        s.mark = function () { s.items.forEach(function (e, n) { App.toggle(e, 'focus', n === s.i); }); };
+        s.mark = function () {
+            var from = Math.max(0, Math.min(s.i - 2, s.items.length - 5));
+            s.items.forEach(function (e, n) {
+                e.style.display = n >= from && n < from + 5 ? 'block' : 'none';
+                App.toggle(e, 'focus', n === s.i);
+            });
+        };
         s.key = function (k) {
             if (k === 'back') { App.pop(); return; }
             if (k === 'up' || k === 'left') { s.i = Math.max(0, s.i - 1); }
@@ -55,14 +67,12 @@
             var on = moved && s.items[s.i] ? s.items[s.i].textContent : '';
             s.clear();
             disks.forEach(function (d) {
-                var b = s.button('', function () { App.push(App.loginScreen(d, done)); });
-                b.className += ' wide disk';
-                b.appendChild(App.icon('server', 40));
-                b.appendChild(App.el('b', '', d.name || d.host));
+                var b = s.button(d.name || d.host, function () { App.push(App.loginScreen(d, done)); }, 'server');
+                b.className += ' disk';
                 if (d.name) { b.appendChild(App.el('small', '', d.host)); }
             });
-            if (ended) { s.button('Шукати знову', search); }
-            s.button('Вписати адресу', function () { App.push(App.loginScreen(null, done)); });
+            if (ended) { s.button('Шукати знову', search, 'search'); }
+            s.button('Ввести адресу вручну', function () { App.push(App.loginScreen(null, done)); }, 'settings');
             /* список росте, а виділення лишається на тій самій кнопці */
             s.items.forEach(function (e, n) { if (e.textContent === on) { s.i = n; } });
             s.mark();
@@ -81,10 +91,13 @@
             }, function (err) {
                 stop = null;
                 if (disks.length) { s.say('Виберіть свій диск.'); }
-                else { s.say(err ? App.problem(err) : 'Дисків не знайшлося. Перевірте, що NAS увімкнений і в тій самій мережі, що й телевізор.', true); }
+                else { s.say(err ? App.problem(err) : 'Дисків не знайдено. Перевірте, чи ввімкнено диск і чи він у тій самій мережі, що й телевізор.', true); }
                 list(true);
             });
         }
+        s.hide = function () {
+            if (stop) { stop(); stop = null; s.say(disks.length ? 'Виберіть свій диск.' : 'Виконайте пошук або введіть адресу диска.'); list(true); }
+        };
         s.key = function (k) { moved = moved || k !== 'ok'; key(k); };
         search();
         return s;
@@ -92,7 +105,7 @@
 
     /* Вхід на диск: disk знайдено пошуком або вже збережено; без нього питаємо й адресу. */
     App.loginScreen = function (disk, done) {
-        var s = panel(disk ? 'Вхід на ' + (disk.name || disk.host) : 'Вхід на диск', 'Логін і пароль ті самі, з якими диск відкривається на комп’ютері. Без пароля вхід гостем.', 'user'), host, user, pass, busy = false;
+        var s = panel(disk ? 'Вхід на ' + (disk.name || disk.host) : 'Вхід на диск', 'Логін і пароль ті самі, з якими диск відкривається на комп’ютері. Без пароля вхід гостем.'), host, user, pass, busy = false;
         if (!disk) { host = s.input('Адреса диска'); }
         user = s.input('Логін', disk ? disk.user : '');
         pass = s.input('Пароль', '', 'password');
@@ -117,10 +130,10 @@
         var s = new App.Library(crumbs, nas.name || nas.host);
         function open(d) { return { id: 'd:' + d.key, dir: d, icon: crumbs.length ? 'folder' : 'server', go: function () { App.push(picker(nas, shares, crumbs.concat([d]))); } }; }
         s.load = function () {
-            var here = crumbs[crumbs.length - 1];
+            var here = crumbs[crumbs.length - 1], ask = ++s.ask;
             if (!here) {
                 s.reset();
-                s.title('server', 'Спільні папки на NAS');
+                s.title('Спільні папки на диску');
                 s.dirs(shares.map(function (n) { return open({ key: nas.id + '/' + n, title: n }); }).concat([
                     { id: 'other', dir: { title: 'Інший диск чи логін' }, icon: 'settings', go: function () { App.push(App.diskScreen(opened)); } }
                 ]));
@@ -131,6 +144,7 @@
             s.reset();
             s.note('Завантаження…');
             App.Nas.folder(here.key, function (err, data) {
+                if (ask !== s.ask) { return; }
                 s.reset();
                 if (err) {
                     s.note(App.problem(err));
@@ -155,12 +169,17 @@
 
     /* «Додати папку»: якщо NAS уже знаємо, одразу показуємо його папки. */
     App.addFolder = function () {
-        var nas = App.Nas.nases()[0];
+        var nas = App.Nas.nases()[0], screen = App.top(), ask = screen.ask;
+        if (screen.pending) { return; }
         if (!nas) { App.push(App.diskScreen(opened)); return; }
-        App.toast('Підключаємося до NAS…');
+        screen.pending = true;
+        App.toast('Підключаємося до диска…');
         App.Nas.restart();
         App.Nas.shares(nas.id, function (err, shares) {
             var s;
+            if (App.top() !== screen || screen.ask !== ask) { return; }
+            screen.pending = false;
+            App.dismissToast();
             if (!err) { opened(nas, shares); return; }
             s = App.loginScreen(nas, opened);
             App.push(s);
@@ -169,9 +188,16 @@
     };
 
     App.removeFolder = function (d) {
-        var s = panel('Прибрати папку «' + d.title + '»?', 'Файли на NAS залишаться як є, історія перегляду теж.', 'folder');
+        var s = panel('Прибрати папку «' + d.title + '»?', 'Файли на диску й історія перегляду збережуться.');
         s.button('Не прибирати', App.pop);
         s.button('Прибрати', function () { App.Nas.remove(d.key); App.pop(); });
+        App.push(s);
+    };
+
+    App.clearHistory = function () {
+        var s = panel('Скинути історію перегляду?', 'Зникнуть усі позначки «переглянуто» й місця, де ви зупинилися. Вхід на диск, папки й самі відео залишаться.');
+        s.button('Не скидати', App.pop);
+        s.button('Скинути', function () { App.History.clear(); App.pop(); App.toast('Історію перегляду скинуто'); });
         App.push(s);
     };
 
