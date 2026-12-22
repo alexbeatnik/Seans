@@ -7,6 +7,8 @@ App.icon = (function () {
         volume: '<path d="M4 9h3.5L12 5v14l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>',
         subs: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4M14 15h3M7 11.5h2M12 11.5h5"/>',
         list: '<path d="M4 6h16M4 12h10M4 18h7"/><path ' + F + ' d="M16 13.5v7l5.5-3.5z"/>',
+        film: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M7.5 5v14M16.5 5v14M3 9.7h4.5M3 14.3h4.5M16.5 9.7H21M16.5 14.3H21"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-5.5 7.5-5.5s6.5 1.5 7.5 5.5"/>',
         check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
         plus: '<path d="M12 5v14M5 12h14"/>',
         folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/>',

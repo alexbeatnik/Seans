@@ -32,7 +32,7 @@ App.History = (function () {
         rows[r.path] = r;
         try {
             localStorage.setItem(PREFIX + r.path, JSON.stringify({
-                title: r.title, crumbs: r.crumbs, position: r.position,
+                title: r.title, info: r.info, crumbs: r.crumbs, position: r.position,
                 duration: r.duration, done: r.done, next: r.next, at: r.at
             }));
         } catch (e) { /* сховище повне: до закриття апки історія є в пам'яті */ }
@@ -40,7 +40,7 @@ App.History = (function () {
 
     function finished(position, duration) { return duration > 0 && position / duration >= 0.95; }
     function seen(r) { return !!r && r.done && r.at > Date.now() - SEEN; }
-    function ref(f) { return f ? { path: f.path, title: f.title } : null; }
+    function ref(f) { return f ? { path: f.path, title: f.title, info: f.info } : null; }
 
     /* { position, duration, done, seen } або null */
     function of(file) {
@@ -52,7 +52,7 @@ App.History = (function () {
         var had = rows[file.path], done = finished(position, duration);
         if (!had && !done && position < MIN) { return null; }
         write({
-            path: file.path, title: file.title, crumbs: crumbs, position: Math.floor(position),
+            path: file.path, title: file.title, info: file.info, crumbs: crumbs, position: Math.floor(position),
             duration: Math.floor(duration), done: done, next: ref(next) || (had && had.next) || null, at: Date.now()
         });
         return rows[file.path];
@@ -75,7 +75,7 @@ App.History = (function () {
     function item(file, crumbs, row, after, entry) {
         var started = !!row && !row.done;
         return {
-            path: file.path, title: file.title, crumbs: crumbs, entry: entry,
+            path: file.path, title: file.title, info: file.info || App.Name.file(file.path), crumbs: crumbs, entry: entry,
             position: started ? row.position : 0, duration: started ? row.duration : 0, after: after || ''
         };
     }
@@ -94,7 +94,15 @@ App.History = (function () {
         return out;
     }
 
-    function sameShow(a, b) { return a.replace(/\d+/g, '#').toLowerCase() === b.replace(/\d+/g, '#').toLowerCase(); }
+    /* «Сезон 1» і «Сезон 2» або «Show.S01.WEB» і «Show.S02.BDRip» */
+    function sameShow(a, b) {
+        var x, y;
+        a = a.split('/').pop();
+        b = b.split('/').pop();
+        x = App.Name.dir(a);
+        y = App.Name.dir(b);
+        return (x.season && y.season && x.show.toLowerCase() === y.show.toLowerCase()) || a.replace(/\d+/g, '#').toLowerCase() === b.replace(/\d+/g, '#').toLowerCase();
+    }
 
     /* Файл після path: наступний у папці, а після останнього перший у папці наступного сезону. */
     function fileAfter(path, crumbs, top, cb) {
@@ -109,7 +117,7 @@ App.History = (function () {
             App.Nas.folder(parent.key, function (e, up) {
                 var same, j, season = null;
                 if (e) { cb(null); return; }
-                same = up.dirs.filter(function (d) { return sameShow(d.title, dir.title); });
+                same = up.dirs.filter(function (d) { return sameShow(d.key, dir.key); });
                 for (j = 0; j < same.length; j++) { if (same[j].key === dir.key) { season = same[j + 1]; } }
                 if (!season) { cb(null); return; }
                 App.Nas.folder(season.key, function (e2, s) {

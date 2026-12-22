@@ -15,15 +15,17 @@ App.Player = (function () {
         u.center = box('pl_center');
         u.center.appendChild(App.icon('play', 64));
         u.top = box('pl_top');
-        u.where = box('pl_where', u.top);
         u.title = box('pl_title', u.top);
+        u.where = box('pl_where', u.top);
         u.bottom = box('pl_bottom');
         u.resume = box('pl_resume', u.bottom);
         u.seek = box('pl_seek', u.bottom);
         u.track = box('pl_track', u.seek);
         u.played = box('pl_played', u.track);
         u.knob = box('pl_knob', u.track);
+        u.bubble = box('pl_bubble', u.track);
         u.actions = box('pl_actions', u.bottom);
+        u.ends = box('pl_ends', u.bottom);
         u.panel = box('pl_panel');
         u.card = box('pl_card');
         u.key = key;
@@ -76,6 +78,9 @@ App.Player = (function () {
         var t = S.target !== null ? S.target : S.time, pct = S.duration ? Math.min(100, t / S.duration * 100) : 0;
         ui.played.style.width = pct + '%';
         ui.knob.style.left = pct + '%';
+        ui.bubble.style.display = S.target !== null && S.duration ? 'block' : 'none';
+        if (S.target !== null) { ui.bubble.style.left = Math.max(3, Math.min(97, pct)) + '%'; App.setText(ui.bubble, App.clock(t)); }
+        App.setText(ui.ends, S.duration ? 'до ' + App.timeAt(S.duration - t) : '');
         if (ui.clock) { App.setText(ui.clock, App.clock(t) + ' / ' + (S.duration ? App.clock(S.duration) : '–:––')); }
     }
 
@@ -100,7 +105,7 @@ App.Player = (function () {
     /* ---------- Відтворення ---------- */
 
     function open(file, crumbs, files) {
-        var at = -1, i, w, me = ++run;
+        var at = -1, i, w, info, me = ++run;
         if (S) { release(); }
         for (i = 0; i < files.length; i++) { if (files[i].path === file.path) { at = i; } }
         w = App.History.of(file);
@@ -116,8 +121,9 @@ App.Player = (function () {
         ui.panel.style.display = ui.card.style.display = 'none';
         ui.center.style.display = 'none';
         App.setText(ui.subs, '');
-        App.setText(ui.title, file.title);
-        App.setText(ui.where, crumbs.map(function (c) { return c.title; }).join(' › '));
+        info = file.info || App.Name.file(file.path);
+        App.setText(ui.title, info.title);
+        App.setText(ui.where, info.sub || crumbs[crumbs.length - 1].title);
         App.setText(ui.resume, S.from ? 'Продовжуємо з ' + App.clock(S.from) + ', де ви зупинилися' : '');
         ui.resume.style.display = S.from ? 'inline-block' : 'none';
         S.time = S.from;

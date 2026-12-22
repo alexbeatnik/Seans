@@ -119,7 +119,7 @@ App.Nas = (function () {
 
     /* Природний порядок, як у «Здибанці»: «Серія 2» перед «Серія 10». */
     function natural(a, b) {
-        var x = a.title.toLowerCase().split(/(\d+)/), y = b.title.toLowerCase().split(/(\d+)/), i, d;
+        var x = a.name.toLowerCase().split(/(\d+)/), y = b.name.toLowerCase().split(/(\d+)/), i, d;
         for (i = 0; i < Math.min(x.length, y.length); i++) {
             d = i % 2 ? x[i] - y[i] : x[i].localeCompare(y[i]);
             if (d) { return d; }
@@ -220,14 +220,24 @@ App.Nas = (function () {
             list.items.forEach(function (x) {
                 var path = key + '/' + x.name, name = shown(x.name);
                 if (HIDDEN.test(x.name)) { return; }
-                if (x.dir) { data.dirs.push({ key: path, title: name }); return; }
+                if (x.dir) { data.dirs.push({ key: path, name: name, title: name }); return; }
                 if (!VIDEO.test(x.name) || !x.size) { return; }
                 data.files.push({
-                    path: path, title: name.replace(/\.[^.]+$/, ''), ext: name.replace(/^.*\./, '').toUpperCase(),
+                    path: path, name: name.replace(/\.[^.]+$/, ''), title: name, ext: name.replace(/^.*\./, '').toUpperCase(),
                     size: x.size, subs: subsFor(x.name, key, srt)
                 });
             });
+            App.Name.dirs(data.dirs.map(function (d) { return d.name; })).forEach(function (n, i) {
+                data.dirs[i].title = n.title;
+                data.dirs[i].sub = n.sub;
+                data.dirs[i].name = n.title + ' ' + n.sub;
+            });
             data.dirs.sort(natural);
+            App.Name.files(data.files).forEach(function (n, i) {
+                data.files[i].title = n.label;
+                data.files[i].info = n;
+                data.files[i].name = n.episode === null ? n.label : [n.title, n.season, n.episode, n.label].join(' ');
+            });
             data.files.sort(natural);
             cache[key] = { time: Date.now(), data: data };
             cb(null, data);

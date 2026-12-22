@@ -35,6 +35,30 @@ App.minutes = function (ms) {
     return Math.floor(m / 60) + ' год' + (m % 60 ? ' ' + (m % 60) + ' хв' : '');
 };
 
+/* Час на годиннику телевізора; new Date() на старих моделях може жити в іншому поясі. */
+App.timeAt = function (ms) {
+    var t, m;
+    try { t = tizen.time.getCurrentDateTime(); } catch (e) { t = new Date(); }
+    m = t.getHours() * 60 + t.getMinutes() + Math.round((ms || 0) / 60000);
+    return App.two(Math.floor(m / 60) % 24) + ':' + App.two(m % 60);
+};
+
+/*
+ * Обкладинка без жодного завантаження: колір серіалу чи фільму й напис.
+ * Серія — великий номер, фільм — назва; bare — лише знак відтворення (назва стоїть поруч).
+ */
+App.cover = function (info, bare) {
+    var e, n = 0, i, t = info.title, ep = info.episode !== null && info.episode !== undefined;
+    for (i = 0; i < t.length; i++) { n = (n * 31 + t.charCodeAt(i)) % 9973; }
+    e = App.el('span', 'thumb c' + n % 8);
+    if (ep) {
+        e.appendChild(App.el('span', 'cover_no', info.episode));
+        e.appendChild(App.el('span', 'cover_of', info.season ? 'Сезон ' + info.season : 'Серія'));
+    } else if (bare) { e.appendChild(App.icon('play', 72, 'cover_play')); }
+    else { e.appendChild(App.el('span', 'cover_name' + (t.length > 34 ? ' long' : ''), t)); }
+    return e;
+};
+
 App.store = {
     get: function (k) { try { return window.localStorage.getItem('hc.' + k) || ''; } catch (e) { return ''; } },
     set: function (k, v) {

@@ -12,9 +12,11 @@
     };
 
     /* Вікно з полями й кнопками, по яких ходять стрілками. */
-    function panel(title, text) {
+    function panel(title, text, icon) {
         var s = { el: App.el('div', 'page'), box: App.el('div', 'panel'), items: [], i: 0 };
         s.el.appendChild(s.box);
+        s.box.appendChild(App.el('div', 'panel_ico'));
+        s.box.lastChild.appendChild(App.icon(icon || 'server', 54));
         s.box.appendChild(App.el('h1', '', title));
         s.note = App.el('p', '', text || '');
         s.box.appendChild(s.note);
@@ -34,7 +36,7 @@
         };
         s.button = function (label, go) { return add(App.el('div', 'btn', label), go); };
         s.clear = function () { s.items.forEach(function (e) { s.box.removeChild(e); }); s.items = []; s.i = 0; };
-        s.say = function (t, bad) { App.setText(s.note, t); App.toggle(s.note, 'bad', bad); };
+        s.say = function (t, bad, wait) { App.setText(s.note, t); App.toggle(s.note, 'bad', bad); App.toggle(s.box, 'waiting', wait); };
         s.mark = function () { s.items.forEach(function (e, n) { App.toggle(e, 'focus', n === s.i); }); };
         s.key = function (k) {
             if (k === 'back') { App.pop(); return; }
@@ -53,7 +55,11 @@
             var on = moved && s.items[s.i] ? s.items[s.i].textContent : '';
             s.clear();
             disks.forEach(function (d) {
-                s.button(d.name ? d.name + ' · ' + d.host : d.host, function () { App.push(App.loginScreen(d, done)); }).className += ' wide';
+                var b = s.button('', function () { App.push(App.loginScreen(d, done)); });
+                b.className += ' wide disk';
+                b.appendChild(App.icon('server', 40));
+                b.appendChild(App.el('b', '', d.name || d.host));
+                if (d.name) { b.appendChild(App.el('small', '', d.host)); }
             });
             if (ended) { s.button('Шукати знову', search); }
             s.button('Вписати адресу', function () { App.push(App.loginScreen(null, done)); });
@@ -65,12 +71,12 @@
             if (stop) { stop(); }
             disks = [];
             moved = false;
-            s.say('Шукаємо диски в домашній мережі…');
+            s.say('Шукаємо диски в домашній мережі…', false, true);
             list(false);
             App.Nas.restart();
             stop = App.Nas.scan(function (d) {
                 disks.push(d);
-                s.say('Виберіть свій диск. Шукаємо далі…');
+                s.say('Виберіть свій диск. Шукаємо далі…', false, true);
                 list(false);
             }, function (err) {
                 stop = null;
@@ -86,14 +92,14 @@
 
     /* Вхід на диск: disk знайдено пошуком або вже збережено; без нього питаємо й адресу. */
     App.loginScreen = function (disk, done) {
-        var s = panel(disk ? 'Вхід на ' + (disk.name || disk.host) : 'Вхід на диск', 'Логін і пароль ті самі, з якими диск відкривається на комп’ютері. Без пароля вхід гостем.'), host, user, pass, busy = false;
+        var s = panel(disk ? 'Вхід на ' + (disk.name || disk.host) : 'Вхід на диск', 'Логін і пароль ті самі, з якими диск відкривається на комп’ютері. Без пароля вхід гостем.', 'user'), host, user, pass, busy = false;
         if (!disk) { host = s.input('Адреса диска'); }
         user = s.input('Логін', disk ? disk.user : '');
         pass = s.input('Пароль', '', 'password');
         s.button('Підключитися', function () {
             if (busy) { return; }
             busy = true;
-            s.say('Підключаємося…');
+            s.say('Підключаємося…', false, true);
             App.Nas.restart();
             App.Nas.login(disk || { host: host.value }, user.value, pass.value, function (err, n, shares) {
                 busy = false;
@@ -163,7 +169,7 @@
     };
 
     App.removeFolder = function (d) {
-        var s = panel('Прибрати папку «' + d.title + '»?', 'Файли на NAS залишаться як є, історія перегляду теж.');
+        var s = panel('Прибрати папку «' + d.title + '»?', 'Файли на NAS залишаться як є, історія перегляду теж.', 'folder');
         s.button('Не прибирати', App.pop);
         s.button('Прибрати', function () { App.Nas.remove(d.key); App.pop(); });
         App.push(s);

@@ -49,6 +49,10 @@
         try { tizen.tvinputdevice.registerKey(name); } catch (e) { /* на цьому пульті такої кнопки немає */ }
     });
 
+    function clock() { App.setText(document.getElementById('clock'), App.timeAt(0)); }
+    setInterval(clock, 10000);
+    clock();
+
     App.Nas.init();
     App.History.init();
     App.start();

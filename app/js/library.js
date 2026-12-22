@@ -1,6 +1,6 @@
 /* Екран «Диск»: папки, картки відео, «Продовжити перегляд» і «Продовжити дивитися». */
 App.Library = (function () {
-    var WIDTH = 1760, VIEW = 950, THUMB_W = 419;
+    var WIDTH = 1760, VIEW = 950, THUMB_W = 419, CARD_H = 342, FILM_H = 300, HERO_H = 270, DIR_H = 118;
 
     function place(e, x, y, w, h) {
         e.style.left = x + 'px';
@@ -32,22 +32,40 @@ App.Library = (function () {
         return p;
     }
 
-    function card(node, title, meta, mark, seen) {
-        var pic = App.el('span', 'thumb');
+    /* На обкладинці фільму вже є назва, тож під нею лише подробиці. */
+    function card(node, info, title, meta, mark, seen) {
+        var pic = App.cover(info);
         if (seen) { node.classList.add('seen'); }
         if (mark) { pic.appendChild(mark); }
         node.appendChild(pic);
-        node.appendChild(App.el('span', 'card_title', title));
+        if (info.episode !== null) { node.appendChild(App.el('span', 'card_title', title)); }
         node.appendChild(App.el('span', 'card_meta', meta));
     }
 
-    function place_of(it) {
-        return it.crumbs.map(function (c) { return c.title; }).join(' / ');
+    function left(it) { return 'залишилося ' + App.minutes(it.duration - it.position); }
+
+    /* Те, на чому зупинилися: велика картка на головній і нижча в папці. */
+    function resume(n, it, low) {
+        var t = App.el('span', 'bar_text'), b = App.el('span', 'bar_btn'), p;
+        n.className += low ? ' bar' : ' bar hero';
+        n.appendChild(App.cover(it.info, true));
+        t.appendChild(App.el('b', '', it.info.title));
+        t.appendChild(App.el('small', '', [it.info.sub, low && it.position ? left(it) : ''].filter(Boolean).join(' · ') || (it.after ? 'Далі в папці' : '')));
+        if (it.position) {
+            p = App.el('span', 'bar_line');
+            p.appendChild(line(it.position, it.duration));
+            if (!low) { p.appendChild(App.el('span', 'bar_left', left(it))); }
+            t.appendChild(p);
+        }
+        b.appendChild(App.icon('play', 30));
+        b.appendChild(document.createTextNode(it.position ? 'Продовжити' : (it.after ? 'Наступна серія' : 'Дивитися')));
+        n.appendChild(t);
+        n.appendChild(b);
     }
 
     function Screen(crumbs, root) {
         this.crumbs = crumbs;
-        this.root = root || 'Диск';
+        this.root = root || 'Сеанс';
         this.el = App.el('div', 'page');
         this.head = App.el('div', 'crumbs');
         this.view = App.el('div', 'view');
@@ -64,7 +82,11 @@ App.Library = (function () {
 
     Screen.prototype.drawCrumbs = function () {
         var self = this, all = [{ title: this.root }].concat(this.crumbs);
-        this.head.appendChild(App.icon('server', 34));
+        if (all.length === 1 && this.root === 'Сеанс') {
+            this.head.className += ' brand';
+            this.head.appendChild(App.el('span', 'logo'));
+            this.head.lastChild.appendChild(App.icon('play', 30));
+        }
         all.forEach(function (c, n) {
             if (n) { self.head.appendChild(App.el('span', 'sep', '›')); }
             self.head.appendChild(App.el(n === all.length - 1 ? 'b' : 'span', '', c.title));
@@ -91,11 +113,12 @@ App.Library = (function () {
 
     /* Сітка папок: [{ id, dir: { title }, icon, go, red, hint }] */
     Screen.prototype.dirs = function (list) {
-        this.add({ cols: 4, w: THUMB_W, h: 104, items: list.map(function (it) {
+        this.add({ cols: 4, w: THUMB_W, h: DIR_H, items: list.map(function (it) {
             it.fill = function (n) {
                 n.className += ' dir';
-                n.appendChild(App.icon(it.icon, 38));
-                n.appendChild(App.el('span', '', it.dir.title));
+                n.appendChild(App.icon(it.icon, 40));
+                n.appendChild(App.el('b', it.dir.sub ? '' : 'alone', it.dir.title));
+                if (it.dir.sub) { n.appendChild(App.el('small', '', it.dir.sub)); }
             };
             return it;
         }) });
@@ -179,71 +202,67 @@ App.Library = (function () {
         var self = this, items = App.History.continueList(12);
         this.reset();
         if (items.length) {
-            this.title('clock', 'Продовжити перегляд');
-            this.add({ strip: true, w: THUMB_W, h: 352, items: items.map(function (it) {
+            items = items.map(function (it, n) {
                 return {
                     id: 'c:' + it.path,
-                    fill: function (n) {
-                        card(n, it.title, (it.after ? 'після «' + it.after + '»' : 'залишилося ' + App.clock(it.duration - it.position)) + ' · ' + place_of(it),
-                            it.after ? badge('next', 'далі в папці') : line(it.position, it.duration));
+                    fill: function (e) {
+                        if (!n) { resume(e, it); return; }
+                        card(e, it.info, it.info.title, [it.info.episode !== null && it.info.season ? it.info.season + ' сезон, ' + it.info.episode + ' серія' : '',
+                            it.position ? left(it) : ''].filter(Boolean).join(' · ') || it.info.sub,
+                            it.position ? line(it.position, it.duration) : badge('next', it.after ? 'наступна' : 'далі'));
                     },
                     go: function () { App.playItem(it); },
                     red: function () { App.History.forget(it.entry); self.load(); },
-                    hint: 'Червона кнопка: прибрати з «Продовжити перегляд»'
+                    hint: 'прибрати з переліку'
                 };
-            }) });
+            });
+            this.add({ cols: 1, w: WIDTH, h: HERO_H, items: items.slice(0, 1) });
+            if (items.length > 1) {
+                this.title('clock', 'Продовжити перегляд');
+                this.add({ strip: true, w: THUMB_W, h: 312, items: items.slice(1) });
+            }
         }
-        this.title('server', 'Папки');
+        this.title('folder', 'Папки');
         this.dirs(list.map(function (d) {
-            var it = self.dirItem(d);
-            it.red = function () { App.removeFolder(d); };
-            it.hint = 'Червона кнопка: прибрати папку з апки';
+            var it = self.dirItem(shownDir(d));
+            it.red = function () { App.removeFolder(shownDir(d)); };
+            it.hint = 'прибрати папку з апки';
             return it;
         }).concat([{ id: 'add', dir: { title: 'Додати папку' }, icon: 'plus', go: App.addFolder }]));
         this.done();
     };
 
+    /* додана папка: назву беремо з імені на диску, спільні папки лишаємо як є */
+    function shownDir(d) {
+        var way = d.key.split('/'), n = way.length > 2 ? App.Name.dir(way[way.length - 1]) : { title: d.title, sub: '' };
+        return { key: d.key, title: n.title, sub: n.sub };
+    }
+
     Screen.prototype.dirItem = function (d) {
         var self = this;
         return {
             id: 'd:' + d.key, dir: d, icon: 'folder',
-            go: function () { App.push(new Screen(self.crumbs.concat([{ key: d.key, title: d.title }]))); }
+            go: function () { App.push(new Screen(self.crumbs.concat([{ key: d.key, title: d.title + (/^Сезон/.test(d.sub || '') ? ', ' + d.sub.split(' · ')[0].toLowerCase() : '') }]))); }
         };
     };
 
     Screen.prototype.drawFolder = function (data, it) {
-        var self = this, here = this.crumbs.length;
+        var self = this;
         this.reset();
         if (it) {
             this.add({ cols: 1, w: WIDTH, h: 150, items: [{
-                id: 'continue',
-                fill: function (n) {
-                    var pic = App.el('span', 'thumb'), t = App.el('span', 'bar_text'), b = App.el('span', 'bar_btn');
-                    var where = it.crumbs.slice(here).map(function (c) { return c.title; }).join(' / ');
-                    var note = it.position ? 'зупинилися на ' + App.clock(it.position) + ' · залишилося ' + App.clock(it.duration - it.position)
-                        : (it.after ? 'після «' + it.after + '»' : '');
-                    n.className += ' bar';
-                    if (it.position) { pic.appendChild(line(it.position, it.duration)); }
-                    t.appendChild(App.el('b', '', it.title));
-                    t.appendChild(App.el('small', '', [where, note].filter(Boolean).join(' · ')));
-                    b.appendChild(App.icon('play', 30));
-                    b.appendChild(document.createTextNode('Продовжити дивитися'));
-                    n.appendChild(pic);
-                    n.appendChild(t);
-                    n.appendChild(b);
-                },
-                go: function () { App.playItem(it); }
+                id: 'continue', fill: function (n) { resume(n, it, true); }, go: function () { App.playItem(it); }
             }] });
         }
         this.dirs(data.dirs.map(function (d) { return self.dirItem(d); }));
-        this.add({ cols: 4, w: THUMB_W, h: 352, items: data.files.map(function (f) {
+        this.add({ cols: 4, w: THUMB_W, h: data.files.some(function (f) { return f.info.episode !== null; }) ? CARD_H : FILM_H, items: data.files.map(function (f) {
             return {
                 id: 'f:' + f.path,
                 fill: function (n) {
-                    var w = App.History.of(f), mark = null;
+                    var w = App.History.of(f), mark = null, going = w && !w.done;
                     if (w && w.seen) { mark = badge('check', 'переглянуто', 'seen_badge'); }
-                    else if (w && !w.done) { mark = line(w.position, w.duration); }
-                    card(n, f.title, [f.ext, size(f.size), w && !w.done ? 'зупинилися на ' + App.clock(w.position) : (w ? App.clock(w.duration) : '')]
+                    else if (going) { mark = line(w.position, w.duration); }
+                    card(n, f.info, f.title, [f.info.episode === null ? f.info.year : '', going ? left(w) : (w ? App.minutes(w.duration) : ''), going ? '' : f.ext, going ? '' : size(f.size)]
                         .filter(Boolean).join(' · '), mark, w && w.seen);
                 },
                 go: function () { App.Player.open(f, self.crumbs, data.files); }
@@ -267,7 +286,7 @@ App.Library = (function () {
         row = Math.floor(this.i / sec.cols);
         y = sec.top + row * (sec.h + sec.gap);
         /* перший рядок тримаємо разом із заголовком розділу, решту приблизно по центру */
-        y = this.s === 0 && row === 0 ? 0 : Math.max(0, Math.min(this.bottom - VIEW + 40, y - (VIEW - sec.h) / 2));
+        y = this.s === 0 && row === 0 ? 0 : Math.max(0, Math.min(this.bottom - VIEW - 10, y - (VIEW - sec.h) / 2));
         move(this.inner, 0, y);
         if (sec.strip) {
             x = Math.max(0, this.i - 3) * (sec.w + sec.gap);
@@ -292,6 +311,7 @@ App.Library = (function () {
             }
         }
         App.setText(this.hint, sec.items[this.i].hint || '');
+        App.toggle(this.hint, 'on', !!sec.items[this.i].hint);
     };
 
     Screen.prototype.key = function (k) {
