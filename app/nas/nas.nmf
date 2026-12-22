@@ -1,0 +1,5 @@
+{
+  "program": {
+    "arm": { "url": "nas_arm.nexe" }
+  }
+}

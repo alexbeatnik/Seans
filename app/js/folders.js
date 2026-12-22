@@ -1,0 +1,176 @@
+/* Папки з NAS: пошук дисків у мережі, вхід, вибір папки, прибирання. */
+(function () {
+    App.problem = function (err) {
+        var k = err && err.kind;
+        if (k === 'network') { return 'NAS не відповідає. Перевірте, що він увімкнений і в тій самій мережі, що й телевізор.'; }
+        if (k === 'auth') { return 'NAS не прийняв логін чи пароль.'; }
+        if (k === 'denied') { return 'З цим логіном папка закрита.'; }
+        if (k === 'share' || k === 'notfound') { return 'Такої папки на NAS уже немає.'; }
+        if (k === 'module') { return 'Не запустився модуль, який читає NAS.'; }
+        if (k === 'address') { return 'Впишіть адресу диска.'; }
+        return 'Не вдалося відкрити папку на NAS.';
+    };
+
+    /* Вікно з полями й кнопками, по яких ходять стрілками. */
+    function panel(title, text) {
+        var s = { el: App.el('div', 'page'), box: App.el('div', 'panel'), items: [], i: 0 };
+        s.el.appendChild(s.box);
+        s.box.appendChild(App.el('h1', '', title));
+        s.note = App.el('p', '', text || '');
+        s.box.appendChild(s.note);
+        function add(e, go) {
+            e.go = go;
+            s.box.appendChild(e);
+            s.items.push(e);
+            s.mark();
+            return e;
+        }
+        s.input = function (label, value, type) {
+            var e = App.el('input');
+            e.type = type || 'text';
+            e.value = value || '';
+            e.placeholder = label;
+            return add(e, function () { e.focus(); });
+        };
+        s.button = function (label, go) { return add(App.el('div', 'btn', label), go); };
+        s.clear = function () { s.items.forEach(function (e) { s.box.removeChild(e); }); s.items = []; s.i = 0; };
+        s.say = function (t, bad) { App.setText(s.note, t); App.toggle(s.note, 'bad', bad); };
+        s.mark = function () { s.items.forEach(function (e, n) { App.toggle(e, 'focus', n === s.i); }); };
+        s.key = function (k) {
+            if (k === 'back') { App.pop(); return; }
+            if (k === 'up' || k === 'left') { s.i = Math.max(0, s.i - 1); }
+            if (k === 'down' || k === 'right') { s.i = Math.min(s.items.length - 1, s.i + 1); }
+            if (k === 'ok' && s.items[s.i]) { s.items[s.i].go(); return; }
+            s.mark();
+        };
+        return s;
+    }
+
+    /* Диски, які відповіли в домашній мережі. Далі вхід на вибраний, після нього done(nas, спільні папки). */
+    App.diskScreen = function (done) {
+        var s = panel('Мережевий диск'), key = s.key, disks = [], stop = null, moved = false;
+        function list(ended) {
+            var on = moved && s.items[s.i] ? s.items[s.i].textContent : '';
+            s.clear();
+            disks.forEach(function (d) {
+                s.button(d.name ? d.name + ' · ' + d.host : d.host, function () { App.push(App.loginScreen(d, done)); }).className += ' wide';
+            });
+            if (ended) { s.button('Шукати знову', search); }
+            s.button('Вписати адресу', function () { App.push(App.loginScreen(null, done)); });
+            /* список росте, а виділення лишається на тій самій кнопці */
+            s.items.forEach(function (e, n) { if (e.textContent === on) { s.i = n; } });
+            s.mark();
+        }
+        function search() {
+            if (stop) { stop(); }
+            disks = [];
+            moved = false;
+            s.say('Шукаємо диски в домашній мережі…');
+            list(false);
+            App.Nas.restart();
+            stop = App.Nas.scan(function (d) {
+                disks.push(d);
+                s.say('Виберіть свій диск. Шукаємо далі…');
+                list(false);
+            }, function (err) {
+                stop = null;
+                if (disks.length) { s.say('Виберіть свій диск.'); }
+                else { s.say(err ? App.problem(err) : 'Дисків не знайшлося. Перевірте, що NAS увімкнений і в тій самій мережі, що й телевізор.', true); }
+                list(true);
+            });
+        }
+        s.key = function (k) { moved = moved || k !== 'ok'; key(k); };
+        search();
+        return s;
+    };
+
+    /* Вхід на диск: disk знайдено пошуком або вже збережено; без нього питаємо й адресу. */
+    App.loginScreen = function (disk, done) {
+        var s = panel(disk ? 'Вхід на ' + (disk.name || disk.host) : 'Вхід на диск', 'Логін і пароль ті самі, з якими диск відкривається на комп’ютері. Без пароля вхід гостем.'), host, user, pass, busy = false;
+        if (!disk) { host = s.input('Адреса диска'); }
+        user = s.input('Логін', disk ? disk.user : '');
+        pass = s.input('Пароль', '', 'password');
+        s.button('Підключитися', function () {
+            if (busy) { return; }
+            busy = true;
+            s.say('Підключаємося…');
+            App.Nas.restart();
+            App.Nas.login(disk || { host: host.value }, user.value, pass.value, function (err, n, shares) {
+                busy = false;
+                if (App.top() !== s) { return; }
+                if (err) { s.say(!pass.value && (err.kind === 'auth' || err.kind === 'denied') ? 'NAS не пускає гостей: впишіть логін і пароль.' : App.problem(err), true); return; }
+                done(n, shares);
+            });
+        });
+        if (disk && disk.id) { s.button('Інший диск', function () { App.push(App.diskScreen(done)); }); }
+        return s;
+    };
+
+    /* Провідник по NAS: спільні папки, у них папки; додається та, у якій людина зараз. */
+    function picker(nas, shares, crumbs) {
+        var s = new App.Library(crumbs, nas.name || nas.host);
+        function open(d) { return { id: 'd:' + d.key, dir: d, icon: crumbs.length ? 'folder' : 'server', go: function () { App.push(picker(nas, shares, crumbs.concat([d]))); } }; }
+        s.load = function () {
+            var here = crumbs[crumbs.length - 1];
+            if (!here) {
+                s.reset();
+                s.title('server', 'Спільні папки на NAS');
+                s.dirs(shares.map(function (n) { return open({ key: nas.id + '/' + n, title: n }); }).concat([
+                    { id: 'other', dir: { title: 'Інший диск чи логін' }, icon: 'settings', go: function () { App.push(App.diskScreen(opened)); } }
+                ]));
+                if (!shares.length) { s.note('NAS не показує спільних папок для цього логіна.'); }
+                s.done();
+                return;
+            }
+            s.reset();
+            s.note('Завантаження…');
+            App.Nas.folder(here.key, function (err, data) {
+                s.reset();
+                if (err) {
+                    s.note(App.problem(err));
+                    s.buttons([{ text: 'Увійти з іншим логіном', go: function () { App.push(App.loginScreen(nas, opened)); } }]);
+                    s.done();
+                    return;
+                }
+                s.buttons([{ text: 'Додати цю папку', go: function () {
+                    var fresh = App.Nas.add(here.key, here.title);
+                    App.reset(new App.Library([]));
+                    App.toast(fresh ? 'Папку «' + here.title + '» додано' : 'Цю папку вже додано');
+                } }]);
+                s.note('Тут відео: ' + data.files.length + ', папок: ' + data.dirs.length);
+                s.dirs(data.dirs.map(open));
+                s.done();
+            });
+        };
+        return s;
+    }
+
+    function opened(nas, shares) { App.push(picker(nas, shares, [])); }
+
+    /* «Додати папку»: якщо NAS уже знаємо, одразу показуємо його папки. */
+    App.addFolder = function () {
+        var nas = App.Nas.nases()[0];
+        if (!nas) { App.push(App.diskScreen(opened)); return; }
+        App.toast('Підключаємося до NAS…');
+        App.Nas.restart();
+        App.Nas.shares(nas.id, function (err, shares) {
+            var s;
+            if (!err) { opened(nas, shares); return; }
+            s = App.loginScreen(nas, opened);
+            App.push(s);
+            s.say(App.problem(err), true);
+        });
+    };
+
+    App.removeFolder = function (d) {
+        var s = panel('Прибрати папку «' + d.title + '»?', 'Файли на NAS залишаться як є, історія перегляду теж.');
+        s.button('Не прибирати', App.pop);
+        s.button('Прибрати', function () { App.Nas.remove(d.key); App.pop(); });
+        App.push(s);
+    };
+
+    App.start = function () {
+        if (App.Nas.folders().length) { App.reset(new App.Library([])); return; }
+        App.reset(App.diskScreen(opened));
+    };
+}());

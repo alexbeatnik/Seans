@@ -1,0 +1,140 @@
+/*
+ * Історія перегляду за правилами «Здибанки» (server/src/watch.js): переглянуто від 95 %, перші 5 секунд
+ * не рахуються, позначка «переглянуто» тримається 30 днів. Лежить у пам'яті апки, на NAS нічого не пишемо.
+ */
+App.History = (function () {
+    var PREFIX = 'hc.w.', MIN = 5000, SEEN = 30 * 86400000, LIMIT = 1500, rows = {};
+
+    function init() {
+        var i, k, r, all = [];
+        rows = {};
+        try {
+            for (i = 0; i < localStorage.length; i++) {
+                k = localStorage.key(i);
+                if (k.indexOf(PREFIX) === 0) {
+                    r = JSON.parse(localStorage.getItem(k));
+                    r.path = k.slice(PREFIX.length);
+                    rows[r.path] = r;
+                    all.push(r);
+                }
+            }
+            all.sort(function (a, b) { return b.at - a.at; });
+            for (i = LIMIT; i < all.length; i++) { drop(all[i].path); }
+        } catch (e) { /* пошкоджений запис чи недоступне сховище */ }
+    }
+
+    function drop(path) {
+        delete rows[path];
+        try { localStorage.removeItem(PREFIX + path); } catch (e) { /* нічого */ }
+    }
+
+    function write(r) {
+        rows[r.path] = r;
+        try {
+            localStorage.setItem(PREFIX + r.path, JSON.stringify({
+                title: r.title, crumbs: r.crumbs, position: r.position,
+                duration: r.duration, done: r.done, next: r.next, at: r.at
+            }));
+        } catch (e) { /* сховище повне: до закриття апки історія є в пам'яті */ }
+    }
+
+    function finished(position, duration) { return duration > 0 && position / duration >= 0.95; }
+    function seen(r) { return !!r && r.done && r.at > Date.now() - SEEN; }
+    function ref(f) { return f ? { path: f.path, title: f.title } : null; }
+
+    /* { position, duration, done, seen } або null */
+    function of(file) {
+        var r = rows[file.path];
+        return r ? { position: r.position, duration: r.duration, done: r.done, seen: seen(r) } : null;
+    }
+
+    function save(file, crumbs, position, duration, next) {
+        var had = rows[file.path], done = finished(position, duration);
+        if (!had && !done && position < MIN) { return null; }
+        write({
+            path: file.path, title: file.title, crumbs: crumbs, position: Math.floor(position),
+            duration: Math.floor(duration), done: done, next: ref(next) || (had && had.next) || null, at: Date.now()
+        });
+        return rows[file.path];
+    }
+
+    function forget(path) {
+        var k;
+        drop(path);
+        for (k in rows) {
+            if (rows.hasOwnProperty(k) && rows[k].next && rows[k].next.path === path) { rows[k].next = null; write(rows[k]); }
+        }
+    }
+
+    function recent() {
+        var all = [], k;
+        for (k in rows) { if (rows.hasOwnProperty(k)) { all.push(rows[k]); } }
+        return all.sort(function (a, b) { return b.at - a.at; });
+    }
+
+    function item(file, crumbs, row, after, entry) {
+        var started = !!row && !row.done;
+        return {
+            path: file.path, title: file.title, crumbs: crumbs, entry: entry,
+            position: started ? row.position : 0, duration: started ? row.duration : 0, after: after || ''
+        };
+    }
+
+    /* «Продовжити перегляд»: недодивлене й наступне в папці після переглянутого, нові спершу. */
+    function continueList(limit) {
+        var all = recent(), out = [], used = {}, tops = App.Nas.folders().map(function (d) { return d.key; }), i, r, f;
+        for (i = 0; i < all.length && out.length < limit; i++) {
+            r = all[i];
+            f = r.done ? r.next : r;
+            /* папку прибрали з апки: її історія чекає, доки папку додадуть знову */
+            if (!f || used[f.path] || (r.done && rows[f.path]) || tops.indexOf(r.crumbs[0].key) < 0) { continue; }
+            used[f.path] = true;
+            out.push(item(f, r.crumbs, r, r.done ? r.title : '', r.path));
+        }
+        return out;
+    }
+
+    function sameShow(a, b) { return a.replace(/\d+/g, '#').toLowerCase() === b.replace(/\d+/g, '#').toLowerCase(); }
+
+    /* Файл після path: наступний у папці, а після останнього перший у папці наступного сезону. */
+    function fileAfter(path, crumbs, top, cb) {
+        var dir = crumbs[crumbs.length - 1], parent = crumbs[crumbs.length - 2];
+        App.Nas.folder(dir.key, function (err, data) {
+            var i, at = -1;
+            if (err) { cb(null); return; }
+            for (i = 0; i < data.files.length; i++) { if (data.files[i].path === path) { at = i; } }
+            if (at < 0) { cb(null); return; }
+            if (data.files[at + 1]) { cb(data.files[at + 1], crumbs); return; }
+            if (!parent || dir.key === top) { cb(null); return; }
+            App.Nas.folder(parent.key, function (e, up) {
+                var same, j, season = null;
+                if (e) { cb(null); return; }
+                same = up.dirs.filter(function (d) { return sameShow(d.title, dir.title); });
+                for (j = 0; j < same.length; j++) { if (same[j].key === dir.key) { season = same[j + 1]; } }
+                if (!season) { cb(null); return; }
+                App.Nas.folder(season.key, function (e2, s) {
+                    cb(e2 ? null : s.files[0] || null, crumbs.slice(0, -1).concat([season]));
+                });
+            });
+        });
+    }
+
+    /* «Продовжити дивитися» в папці: серія, на якій зупинилися в ній чи у вкладених, або наступна після переглянутої. */
+    function continueIn(key, cb) {
+        var first = recent().filter(function (r) {
+            return r.crumbs.some(function (c) { return c.key === key; });
+        })[0], been = {};
+        function step(file, crumbs, row, after) {
+            if (!row || !row.done || (row !== first && !seen(row))) { cb(item(file, crumbs, row, after)); return; }
+            been[file.path] = true;
+            fileAfter(file.path, crumbs, key, function (next, where) {
+                if (!next || been[next.path]) { cb(null); return; }
+                step(next, where, rows[next.path], file.title);
+            });
+        }
+        if (!first) { cb(null); return; }
+        step(first, first.crumbs, first, '');
+    }
+
+    return { init: init, of: of, save: save, forget: forget, continueList: continueList, continueIn: continueIn, fileAfter: fileAfter };
+}());
