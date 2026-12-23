@@ -3,8 +3,8 @@
  * Рядок показує те, чого сценарій Manul сам не бачить: що виділено, що й звідки грає, скільки переліків прочитано й чи є помилки.
  */
 (function () {
-    var DURATION = 2100000, REMOTE = { F1: 403, F2: 415, F3: 19, F4: 413, F6: 417, F7: 412 };
-    var state = 'NONE', listener = {}, file = '', at = 0, audio = 1, badSeek = false, lists = 0, problems = [], fromUsb = false, bar;
+    var DURATION = 2100000, blind = false, REMOTE = { F1: 403, F2: 415, F3: 19, F4: 413, F6: 417, F7: 412 };
+    var state = 'NONE', listener = {}, file = '', at = 0, audio = 1, badSeek = false, deaf = 0, lists = 0, problems = [], fromUsb = false, bar;
 
     function problem(text) { if (problems.indexOf(text) < 0) { problems.push(text); } }
     window.addEventListener('error', function (e) {
@@ -94,6 +94,8 @@
             at = 0;
             audio = 1;
             state = 'IDLE';
+            blind = deaf > 0;
+            if (blind) { deaf--; }
         },
         setListener: function (l) { listener = l; },
         setDisplayRect: function () { need('setDisplayRect', ['IDLE', 'READY', 'PLAYING', 'PAUSED']); },
@@ -118,6 +120,7 @@
         seekTo: function (ms, ok, no) {
             var me = file;
             need('seekTo', ['IDLE', 'READY', 'PLAYING', 'PAUSED']);
+            if (blind) { throw { name: 'PLAYER_ERROR_INVALID_STATE' }; }
             setTimeout(function () {
                 if (me !== file) { return; }
                 if (badSeek) { no(); return; }
@@ -138,11 +141,11 @@
         document.dispatchEvent(press);
     }
 
-    /* F8 дограти відео до кінця, F9 зламати або полагодити перемотку, F10 тримати ↓, доки не мине 3000 рядків, F11 «OK» і одразу «Назад», F12 витягти або вставити першу флешку */
+    /* F8 дограти відео до кінця, Shift+F8 урвати потік посеред відео: телевізор і тоді каже «кінець». F9 зламати або полагодити перемотку, Shift+F9 два наступні відкриття без перемотки, як буває з AVI, F10 тримати ↓, доки не мине 3000 рядків, F11 «OK» і одразу «Назад», F12 витягти або вставити першу флешку */
     window.addEventListener('keydown', function (e) {
         var code = REMOTE[e.key], i;
-        if (e.key === 'F8') { at = DURATION; listener.onstreamcompleted(); }
-        if (e.key === 'F9') { badSeek = !badSeek; }
+        if (e.key === 'F8') { if (!e.shiftKey) { at = DURATION; } listener.onstreamcompleted(); }
+        if (e.key === 'F9') { if (e.shiftKey) { deaf = 2; } else { badSeek = !badSeek; } }
         if (code) { remote(code); }
         if (e.key === 'F12') {
             e.preventDefault();

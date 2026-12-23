@@ -32,6 +32,7 @@ const disk = {
   'Кіно/Драми': [video('Тиха ніч (2002).mp4')],
   'Кіно/Казки': [video('Зимова ніч (2003).mp4')],
 };
+let journal = '';
 const srt = '1\n00:00:00,000 --> 00:30:00,000\nСубтитри з диска\n';
 
 /* Мережа: home — диск знайдеться, empty — ні, slow — відповідає за секунду, down — вхід є, а папок не віддає. Вибирається адресою ?net=… */
@@ -46,6 +47,7 @@ function bridge(net, way, body, send) {
   }
   const key = rest.slice(1).join('/');
   if (net === 'down') return send(502, { error: 'network' });
+  if (what === 'log') { journal += body; return send(200, {}); }
   if (what === 'list') return disk[key] ? setTimeout(() => send(200, { items: disk[key] }), net === 'slow' ? 1000 : 0) : send(404, { error: 'notfound' });
   if (what === 'file' && key.endsWith('.srt')) return send(200, srt);
   return send(404, { error: 'notfound' });
@@ -66,6 +68,7 @@ const server = http.createServer(async (q, r) => {
     const [net, ...way] = p.slice('/bridge/'.length).split('/');
     return bridge(net, way.join('/'), body, send);
   }
+  if (p === '/journal') return send(200, journal);
   if (p === '/$WEBAPIS/webapis/webapis.js') return send(200, fs.readFileSync(path.join(here, 'tv.js')), types.js);
   if (p === '/js/config.js') return send(200, "var CONFIG = { BRIDGE: '/bridge/' + (/[?&]net=(\\w+)/.exec(location.search) || ['', 'home'])[1] };", types.js);
   const file = path.join(app, p === '/' ? 'index.html' : p);

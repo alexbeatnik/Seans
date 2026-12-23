@@ -1,5 +1,5 @@
 /*
- * Маленький SMB-клієнт лише для читання: SMB 2.0.2 / 2.1, вхід NTLMv2 або гостем.
+ * Маленький SMB-клієнт: читає файли й дописує журнал. SMB 2.0.2 / 2.1, вхід NTLMv2 або гостем.
  * Одне з'єднання обслуговує один потік: запити йдуть по одному.
  */
 #ifndef SMB_H
@@ -41,4 +41,6 @@ int smb_open(smb *s, const char *share, const char *path, smb_file *f);
 /* Скільки байтів прочитано; 0 — кінець файлу, менше нуля — помилка. Дані в *data до наступного запиту. */
 long smb_read(smb *s, const smb_file *f, uint64_t offset, uint32_t len, const uint8_t **data);
 void smb_done(smb *s, const smb_file *f);
+/* Дописує в кінець файлу, а якщо файлу немає, створює його. Коли він переріс би max, старішу половину прибирає. */
+int smb_append(smb *s, const char *share, const char *path, const void *data, size_t len, uint32_t max);
 #endif

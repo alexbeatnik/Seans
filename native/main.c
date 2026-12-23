@@ -1,11 +1,13 @@
 /*
  * Міст між апкою й NAS: читає мережевий диск по SMB і віддає його апці та плеєру телевізора по HTTP.
+ * Пише на диск лише журнал, і назва його файлу задана тут, тож відео ніхто не зіпсує.
  * Слухає лише 127.0.0.1, тобто сам телевізор, і відповідає лише тому, хто знає ключ з адреси.
  *
  *   POST /<ключ>/nas            id, host, user, pass, check=1   → {"shares":["Video",…]}
  *   GET  /<ключ>/list/<id>/<спільна папка>/<шлях>               → {"items":[{"name","dir","size","time"}]}
  *   GET  /<ключ>/scan/<IP телевізора>/<від>-<до>              → {"nas":[{"host","name"}]}, диски в цій мережі
  *   GET  /<ключ>/file/<id>/<спільна папка>/<шлях>               → файл, з Range
+ *   POST /<ключ>/log/<id>/<спільна папка>/<шлях>                → дописує текст у seans.log у цій папці
  *
  * На телевізорі це модуль Native Client, на комп'ютері для перевірки звичайна програма: код той самий.
  */
@@ -22,6 +24,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,8 +40,11 @@
 #define IDLE_MAX 4
 #define IDLE_SEC 60
 #define CHUNK (512 * 1024)
+#define PATIENCE_MS 60000 /* стільки чекаємо на NAS, коли відео вже грає */
 #define SCAN_ONCE 32   /* на телевізорі кожен сокет займає мегабайт */
 #define SCAN_MS 800
+#define LOG_NAME "seans.log"
+#define LOG_MAX (1024 * 1024)
 
 typedef struct { char id[16], host[128], user[128], pass[128]; int port, gen; } nas_t;
 typedef struct { smb s; char id[16]; int gen, pooled; time_t at; } conn;
@@ -67,6 +73,30 @@ static int remember(const nas_t *n) {
     if (at >= 0) { nases[at] = *n; nases[at].gen = ++gens; }
     pthread_mutex_unlock(&lock);
     return at >= 0;
+}
+
+/* ---------- Журнал ---------- */
+
+static long long now_ms(void) {
+    struct timeval t;
+    gettimeofday(&t, 0);
+    return (long long)t.tv_sec * 1000 + t.tv_usec / 1000;
+}
+
+static struct { long long at; char text[160]; } notes[24];
+static int noted;
+
+/* Що сталося в модулі. Рядки чекають тут, доки апка пришле свої. */
+static void note(const char *fmt, ...) {
+    va_list a;
+    pthread_mutex_lock(&lock);
+    if (noted < (int)(sizeof notes / sizeof *notes)) {
+        notes[noted].at = now_ms();
+        va_start(a, fmt);
+        vsnprintf(notes[noted++].text, sizeof notes->text, fmt, a);
+        va_end(a);
+    }
+    pthread_mutex_unlock(&lock);
 }
 
 static void drop(conn *c) {
@@ -253,12 +283,6 @@ static void do_nas(int fd, const char *body) {
 
 /* ---------- Пошук дисків ---------- */
 
-static long long now_ms(void) {
-    struct timeval t;
-    gettimeofday(&t, 0);
-    return (long long)t.tv_sec * 1000 + t.tv_usec / 1000;
-}
-
 static int home_net(uint32_t a) {
     return a >> 24 == 10 || a >> 24 == 127 || a >> 20 == 0xAC1 || a >> 16 == 0xC0A8 || a >> 16 == 0xA9FE;
 }
@@ -394,6 +418,15 @@ static int open_file(const char *id, const char *share, const char *path, int fr
     }
 }
 
+/* Запит уже прочитано, тож будь-яка подія на цьому сокеті означає, що плеєр пішов. Чекає не довше за ms. */
+static int gone(int fd, int ms) {
+    struct pollfd p;
+    p.fd = fd;
+    p.events = POLLIN;
+    p.revents = 0;
+    return poll(&p, 1, ms) > 0;
+}
+
 static const char *kind(const char *path) {
     static const char *const T[][2] = { { ".mp4", "video/mp4" }, { ".m4v", "video/mp4" }, { ".mov", "video/quicktime" }, { ".mkv", "video/x-matroska" },
         { ".avi", "video/x-msvideo" }, { ".ts", "video/mp2t" }, { ".m2ts", "video/mp2t" }, { ".mpg", "video/mpeg" }, { ".wmv", "video/x-ms-wmv" }, { ".webm", "video/webm" } };
@@ -410,11 +443,16 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
     uint64_t from = 0, to, size;
     uint32_t step = 65536;
     const uint8_t *data = 0;
-    long n = 0;
-    int err, partial = 0, tries = 0;
+    long n = 1;
+    long long until = now_ms() + PATIENCE_MS, began;
+    int err, partial = 0, midway = range && !strncasecmp(range, "bytes=", 6) && strcmp(range, "bytes=0-");
     if (!split(rest, &id, &share, &path)) { reply_error(fd, SMB_ENOENT); return; }
-    err = open_file(id, share, path, 0, &c, &f);
-    if (err) { reply_error(fd, err); return; }
+    /* плеєр телевізора кожні кілька секунд просить новий шматок: через одну відмову відео б зупинилося */
+    began = now_ms();
+    do { err = open_file(id, share, path, 0, &c, &f); }
+    while ((err == SMB_ENET || err == SMB_EOTHER) && midway && now_ms() < until && !gone(fd, 500));
+    if (err) { note("запит %.40s: файл не відкрився за %lld мс, помилка %d", range ? range : "", now_ms() - began, err); reply_error(fd, err); return; }
+    if (now_ms() - began > 3000) { note("запит %.40s: файл відкрився аж за %lld мс", range ? range : "", now_ms() - began); }
     size = f.size;
     to = size;
     if (range && !strncasecmp(range, "bytes=", 6) && size) {
@@ -443,24 +481,74 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
     snprintf(head, sizeof head, "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %llu\r\n%sAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
         partial ? "206 Partial Content" : "200 OK", kind(path), (unsigned long long)(to - from), part);
     if (!out(fd, head, strlen(head)) || head_only) { from = to; }
+    until = 0;
     while (from < to) {
-        n = smb_read(&c->s, &f, from, to - from < step ? (uint32_t)(to - from) : step, &data);
-        if (n == SMB_ENET && tries++ < 3) {
-            /* NAS заснув або Wi-Fi моргнув: відкриваємо той самий файл знову й читаємо далі з того ж місця */
-            drop(c);
-            c = 0;
-            if (open_file(id, share, path, 1, &c, &f)) { return; }
-            if (f.size != size) { break; }
+        n = c ? smb_read(&c->s, &f, from, to - from < step ? (uint32_t)(to - from) : step, &data) : SMB_ENET;
+        if (n > 0) {
+            if (until) { note("читання з %llu пішло далі за %lld мс", (unsigned long long)from, now_ms() - began); }
+            if (!out(fd, data, (size_t)n)) { break; }
+            until = 0;
+            from += (uint64_t)n;
+            if (step < CHUNK) { step *= 2; } /* спершу потроху: плеєр часто бере лише початок і йде далі */
             continue;
         }
-        if (n <= 0 || !out(fd, data, (size_t)n)) { break; }
-        tries = 0;
-        from += (uint64_t)n;
-        if (step < CHUNK) { step *= 2; } /* спершу потроху: плеєр часто бере лише початок і йде далі */
+        /*
+         * NAS заснув, Wi-Fi моргнув чи диск відповів помилкою. Обірвану відповідь плеєр телевізора мовчки вважає
+         * кінцем відео, тому відкриваємо файл знову й читаємо з того ж місця, доки є надія.
+         */
+        if (!until) {
+            began = now_ms();
+            until = began + PATIENCE_MS;
+            note("читання спинилося на %llu: помилка %ld, код %08x", (unsigned long long)from, n, c ? (unsigned)c->s.status : 0);
+        } else if (gone(fd, 500) || now_ms() > until) {
+            note("читання з %llu не відновилося за %lld мс", (unsigned long long)from, now_ms() - began);
+            break;
+        }
+        drop(c);
+        c = 0;
+        if (!open_file(id, share, path, 1, &c, &f) && f.size != size) { break; }
     }
-    if (n == SMB_ENET) { drop(c); return; }
+    if (n <= 0) { drop(c); return; }
     smb_done(&c->s, &f);
     give(c);
+}
+
+static void do_log(int fd, char *rest, const char *body, size_t len) {
+    char *id, *share, *path, *file, line[256];
+    conn *c = 0;
+    text t = { 0 };
+    int err, i, sent, again;
+    size_t cap;
+    if (!split(rest, &id, &share, &path)) { reply_error(fd, SMB_ENOENT); return; }
+    cap = strlen(path) + sizeof LOG_NAME + 1;
+    file = malloc(cap);
+    if (!file) { reply_error(fd, SMB_EOTHER); return; }
+    snprintf(file, cap, "%s%s%s", path, *path ? "/" : "", LOG_NAME);
+    put(&t, body, len);
+    pthread_mutex_lock(&lock);
+    sent = noted;
+    for (i = 0; i < sent; i++) {
+        snprintf(line, sizeof line, "    модуль, %lld с тому: %s\n", (now_ms() - notes[i].at) / 1000, notes[i].text);
+        puts_(&t, line);
+    }
+    pthread_mutex_unlock(&lock);
+    for (again = 0; ; again = 1) {
+        err = t.bad ? SMB_EOTHER : borrow(id, again, &c);
+        if (err) { break; }
+        err = smb_append(&c->s, share, file, t.p, t.len, LOG_MAX);
+        if (err != SMB_ENET) { give(c); break; }
+        drop(c);
+        if (again) { break; }
+    }
+    if (!err) {
+        pthread_mutex_lock(&lock);
+        noted -= sent;
+        memmove(notes, notes + sent, (size_t)noted * sizeof *notes);
+        pthread_mutex_unlock(&lock);
+    }
+    if (err) { reply_error(fd, err); } else { reply(fd, 200, "{}"); }
+    free(t.p);
+    free(file);
 }
 
 static void serve(int fd) {
@@ -507,6 +595,7 @@ static void serve(int fd) {
     else {
         p += tl + 2;
         if (post && !strcmp(p, "nas")) { do_nas(fd, head_end); }
+        else if (post && !strncmp(p, "log/", 4)) { do_log(fd, p + 4, head_end, body); }
         else if (!strncmp(p, "list/", 5)) { do_list(fd, p + 5); }
         else if (!strncmp(p, "scan/", 5)) { do_scan(fd, p + 5); }
         else if (!strncmp(p, "file/", 5)) { do_file(fd, p + 5, range, head_only); }
@@ -575,7 +664,7 @@ static int run(const char *key, int port) {
             pthread_mutex_unlock(&lock);
             busy = 1;
         }
-        if (busy) { close(fd); }
+        if (busy) { note("забагато запитів одночасно"); reply_error(fd, SMB_EOTHER); close(fd); }
     }
     close(ls);
     announce(0);

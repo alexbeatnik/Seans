@@ -1,9 +1,10 @@
 /* Плеєр «Здибанки» на повний екран, керований пультом. Відео декодує сам телевізор (AVPlay). */
 App.Player = (function () {
-    var IDLE = 4000, S = null, ui = null, run = 0;
+    var IDLE = 4000, OPENS = 10, S = null, ui = null, run = 0;
 
     function av() { return window.webapis && window.webapis.avplay; }
     function quiet(fn) { try { return fn(); } catch (e) { return undefined; } }
+    function log(text) { App.Log.add(text + (S ? ', місце ' + App.clock(S.time) : '')); }
 
     /* ---------- Вигляд ---------- */
 
@@ -105,16 +106,17 @@ App.Player = (function () {
     /* ---------- Відтворення ---------- */
 
     function open(file, crumbs, files) {
-        var at = -1, i, w, info, me = ++run;
+        var at = -1, i, w, info, me = ++run, mine;
         if (S) { release(); }
         for (i = 0; i < files.length; i++) { if (files[i].path === file.path) { at = i; break; } }
         w = App.History.of(file);
         S = {
             file: file, crumbs: crumbs, files: files, at: at, duration: w ? w.duration : 0, time: 0, target: null, sent: -1e9,
             paused: false, ready: false, seeking: false, over: false, audio: [], subs: [], sub: null, cues: null,
-            buttons: [], b: 0, row: 1, shown: true, menu: null, card: null, follow: null, presses: 0,
+            opens: 0, noted: 0, buttons: [], b: 0, row: 1, shown: true, menu: null, card: null, follow: null, presses: 0,
             from: w && !w.done && w.position >= 5000 ? w.position : 0
         };
+        mine = S;
         if (!ui) { ui = build(); }
         if (App.top() !== ui) { App.push(ui); }
         document.body.className = 'playing';
@@ -127,29 +129,33 @@ App.Player = (function () {
         App.setText(ui.resume, S.from ? 'Продовжуємо з ' + App.clock(S.from) + ', де ви зупинилися' : '');
         ui.resume.style.display = S.from ? 'inline-block' : 'none';
         S.time = S.from;
+        log('Відкриваємо ' + file.path);
         busy(true);
         if (at >= 0 && files[at + 1]) { S.follow = { file: files[at + 1], crumbs: crumbs }; }
         drawActions();
         reveal(1);
         if (!S.follow && crumbs.length > 1) {
             App.History.fileAfter(file.path, crumbs, null, function (next, where) {
-                if (me === run && next) { S.follow = { file: next, crumbs: where }; drawActions(); }
+                if (S === mine && next) { S.follow = { file: next, crumbs: where }; drawActions(); }
             });
         }
         start(me);
     }
 
     function start(me) {
-        var p = av();
+        var p = av(), began = Date.now();
         if (!p) { fail('Плеєр телевізора недоступний'); return; }
         function mine(fn) { return function (a, b) { if (me === run && S) { fn(a, b); } }; }
         try {
             p.open(App.Nas.fileUrl(S.file.path));
             p.setListener({
-                onbufferingstart: mine(function () { busy(true); }),
-                onbufferingcomplete: mine(function () { busy(false); }),
+                onbufferingstart: mine(function () { S.wait = Date.now(); busy(true); }),
+                onbufferingcomplete: mine(function () {
+                    if (S.ready && Date.now() - S.wait > 2000) { log('Чекали на дані ' + (Date.now() - S.wait) + ' мс'); }
+                    busy(false);
+                }),
                 onstreamcompleted: mine(ended),
-                onerror: mine(function (type) { fail(reason(type)); }),
+                onerror: mine(function (type) { log('Помилка плеєра ' + type); fail(reason(type)); }),
                 onsubtitlechange: mine(function (ms, text) { embedded(ms, text); })
             });
             p.setDisplayRect(0, 0, 1920, 1080);
@@ -157,14 +163,25 @@ App.Player = (function () {
             p.prepareAsync(mine(function () {
                 var duration = quiet(function () { return p.getDuration(); });
                 if (duration > 0) { S.duration = duration; }
-                if (!S.from) { begin(); return; }
+                function go() { log('Відкрито за ' + (Date.now() - began) + ' мс, спроба ' + (S.opens + 1)); begin(); }
+                if (!S.from && !/\.avi$/i.test(S.file.path)) { go(); return; }
                 function fromStart() {
+                    if (!S.from) { go(); return; }
+                    /* після обриву не починаємо спочатку: місце в історії затерлося б */
+                    if (S.cut !== undefined) { fail(cutText(S.cut)); return; }
                     S.time = 0;
                     hideResume();
-                    begin();
+                    go();
                 }
-                try { p.seekTo(S.from, mine(begin), mine(fromStart)); } catch (e) { fromStart(); }
-            }), mine(function (e) { fail(reason(e && (e.name || e.message))); }));
+                /*
+                 * AVI телевізор часто відкриває без покажчика: перемотка тоді недоступна, а за хвилину-дві він каже
+                 * «кінець». Видно це одразу, бо seekTo кидає виняток. Відкриваємо знову: наступна спроба здебільшого вдала.
+                 */
+                try { p.seekTo(S.from, mine(go), mine(fromStart)); } catch (e) {
+                    log('Відкрилося без перемотки (' + e.name + '), спроба ' + (S.opens + 1));
+                    if (++S.opens < OPENS) { release(); start(++run); } else { fromStart(); }
+                }
+            }), mine(function (e) { log('Не відкрилося: ' + (e && (e.name || e.message))); fail(reason(e && (e.name || e.message))); }));
         } catch (e) { fail(reason(e && e.name)); }
     }
 
@@ -191,11 +208,13 @@ App.Player = (function () {
         if (!S || !S.ready || S.over) { return; }
         if (S.target === null && !S.seeking) {
             t = quiet(function () { return av().getCurrentTime(); });
-            if (typeof t === 'number' && t >= 0) { S.time = t; }
+            /* перед «кінцем» AVPlay скидає час на нуль: справжнє місце лишаємо */
+            if (typeof t === 'number' && (t > 0 || S.time < 1000)) { S.time = t; }
         }
         if (S.cues) { App.setText(ui.subs, App.Subs.at(S.cues, S.time)); }
         if (S.shown) { progress(); }
         if (!S.paused && S.target === null && Math.abs(S.time - S.sent) >= 10000) { save(); }
+        if (!S.paused && Date.now() - S.noted >= 60000) { S.noted = Date.now(); log('Грає'); }
     }
 
     /* Місце в історії: раз на 10 секунд, на паузі, на виході й наприкінці. */
@@ -243,6 +262,7 @@ App.Player = (function () {
             if (me !== run || !S || !S.ready || S.over) { return; }
             S.seeking = false;
             if (ok) { S.time = to; } else { App.toast('Не вдалося перемотати відео'); }
+            log(ok ? 'Перемотано' : 'Не перемоталося на ' + App.clock(to));
             if (S.target !== to) { commit(); return; }
             S.target = null;
             busy(false);
@@ -265,6 +285,8 @@ App.Player = (function () {
     }
 
     function leave() {
+        log('Вийшли');
+        App.Log.flush();
         if (S.ready && !S.over) { save(); }
         close();
     }
@@ -291,9 +313,41 @@ App.Player = (function () {
         });
     }
 
+    /*
+     * Телевізор каже «кінець» і тоді, коли потік урвався посеред відео. Межа та сама, що й для «переглянуто»:
+     * до неї відкриваємо відео знову з того ж місця, а якщо за 10 секунд воно там же й стало, кажемо про це.
+     */
+    function resume(t) {
+        var stuck = S.cut !== undefined && t - S.cut < 10000, me = ++run;
+        S.time = t;
+        S.target = null;
+        S.seeking = S.toggleLater = false;
+        save();
+        S.cut = t;
+        S.opens = 0;
+        log(stuck ? 'Знову обірвалося там само' : 'Обірвалося, відкриваємо далі');
+        if (S.menu) { closeMenu(); }
+        if (stuck) { fail(cutText(t)); return; }
+        S.from = t;
+        S.subAt = S.sub ? S.subs.indexOf(S.sub) : -1;
+        S.paused = S.ready = false;
+        ui.center.style.display = 'none';
+        release();
+        busy(true);
+        drawActions();
+        start(me);
+    }
+
+    function cutText(t) { return 'Відео обірвалося на ' + App.clock(t); }
+
     function ended() {
+        var t = S.target !== null ? S.target : S.time, now = quiet(function () { return av().getCurrentTime(); });
         if (S.over) { return; }
+        /* S.time відстає до чверті секунди, а сам AVPlay у цю мить часто каже нуль: беремо більше */
+        if (S.target === null && now > t) { t = now; }
+        if (S.ready && S.duration && t < S.duration * 0.95) { resume(t); return; }
         save(S.duration);
+        log('Кінець');
         S.over = true;
         clearInterval(S.timer);
         busy(false);
@@ -314,6 +368,7 @@ App.Player = (function () {
 
     function fail(text) {
         var name = S.file, list = [{ text: 'Спробувати ще раз', go: function () { open(name, S.crumbs, S.files); } }];
+        log(text);
         /* витягли флешку чи зник диск: місце не губимо */
         if (S.time >= 5000) { save(); }
         S.ready = false;
@@ -366,6 +421,15 @@ App.Player = (function () {
         S.subs = (S.file.subs || []).map(function (s) {
             return { key: s.key, lang: s.lang, label: 'Файл' + (App.Lang.name(s.lang) || s.mark ? ': ' + (App.Lang.name(s.lang) || s.mark) : ' .srt'), forced: s.forced };
         }).concat(text.map(track));
+        if (S.cut !== undefined) {
+            /* той самий перегляд після обриву: звук і субтитри лишаються, які були */
+            i = S.audioAt;
+            S.audioAt = 0;
+            if (i && S.audio[i]) { setAudio(i); }
+            if (S.subs[S.subAt]) { setSubs(S.subs[S.subAt]); }
+            drawActions();
+            return;
+        }
         want = App.store.get('audio');
         S.audioAt = 0;
         if (want && S.audio.length > 1 && S.audio[0].lang !== want) {
@@ -390,7 +454,6 @@ App.Player = (function () {
     }
 
     function setSubs(s) {
-        var me = run;
         clearTimeout(S.subTimer);
         S.sub = s;
         S.cues = null;
@@ -398,7 +461,7 @@ App.Player = (function () {
         if (!s) { return; }
         if (s.key) {
             App.Nas.bytes(s.key, function (err, buf) {
-                if (me !== run || S.sub !== s) { return; }
+                if (!S || S.sub !== s) { return; }
                 S.cues = err ? null : App.Subs.parse(App.Subs.decode(buf));
                 if (!S.cues || !S.cues.length) { S.cues = null; App.toast('Не вдалося прочитати субтитри'); }
             });

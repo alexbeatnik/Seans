@@ -1,0 +1,47 @@
+@title: cut_off
+@context: Потік урвався посеред серії, а телевізор каже «кінець»: відео грає далі з того ж місця, серія не вважається переглянутою.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Після обриву серія грає далі з того ж місця, звук той самий
+    USE AddSeries
+    USE OpenSeason
+    PRESS Enter
+    VERIFY that 'Субтитри' is present
+    REPEAT 5 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Звук' is present
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Доріжка звуку 2 з місця 0:00' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    PRESS Shift+F8
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    VERIFY that 'Доріжка звуку 2 з місця 2:00' is present
+    VERIFY that 'Наступна серія' is NOT present
+
+STEP 2: Знову обірвалося далі: знову грає
+    PRESS F6
+    VERIFY that 'з місця 3:00' is present
+    PRESS Shift+F8
+    VERIFY that 'Доріжка звуку 2 з місця 3:00' is present
+
+STEP 3: Обірвалося там же: пояснення замість нескінченних спроб
+    PRESS Shift+F8
+    VERIFY that 'Відео обірвалося на 3:00' is present
+    VERIFY that 'Виділено: Спробувати ще раз' is present
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    VERIFY that 'з місця 3:00' is present
+    PRESS F4
+
+STEP 4: Серія лишилася недодивленою
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'залишилося 32 хв' is present
+    VERIFY that 'Переглянуто' is NOT present
+    USE NoProblems
+
+DONE.

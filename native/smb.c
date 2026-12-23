@@ -493,7 +493,9 @@ static int tree(smb *s, const char *share) {
     return SMB_OK;
 }
 
-static int create(smb *s, const char *path, uint32_t access, smb_file *f) {
+enum { OPEN = 1, OPEN_OR_CREATE = 3, START_OVER = 5 };
+
+static int create(smb *s, const char *path, uint32_t access, uint32_t how, smb_file *f) {
     uint8_t pkt[4 + HDR + 56 + 2100] = { 0 }, *b = pkt + 4 + HDR;
     int n = to16(path, b + 56, 2100), i, err;
     if (n < 0) { return SMB_ENOENT; }
@@ -502,7 +504,7 @@ static int create(smb *s, const char *path, uint32_t access, smb_file *f) {
     p32(b + 4, 2);
     p32(b + 24, access);
     p32(b + 32, 7); /* іншим не заважаємо читати, писати й видаляти */
-    p32(b + 36, 1); /* лише відкрити те, що є */
+    p32(b + 36, how);
     p16(b + 44, HDR + 56);
     p16(b + 46, (uint32_t)n);
     err = ask(s, CREATE, pkt, 56 + (size_t)(n ? n : 1));
@@ -517,7 +519,7 @@ static int create(smb *s, const char *path, uint32_t access, smb_file *f) {
 
 int smb_open(smb *s, const char *share, const char *path, smb_file *f) {
     int err = tree(s, share);
-    return err ? err : create(s, path, 0x81, f); /* читати дані й атрибути */
+    return err ? err : create(s, path, 0x81, OPEN, f); /* читати дані й атрибути */
 }
 
 void smb_done(smb *s, const smb_file *f) {
@@ -561,7 +563,7 @@ int smb_list(smb *s, const char *share, const char *path, smb_entry each, void *
     uint32_t off, len, at, next, nlen;
     uint64_t when;
     int err = name ? tree(s, share) : SMB_EOTHER, first = 1;
-    if (!err) { err = create(s, path, 0x81, &d); }
+    if (!err) { err = create(s, path, 0x81, OPEN, &d); }
     if (err) { free(name); return err; }
     if (!d.dir) { smb_done(s, &d); free(name); return SMB_ENOENT; }
     for (;; first = 0) {
@@ -604,15 +606,67 @@ int smb_list(smb *s, const char *share, const char *path, smb_entry each, void *
 
 /* ---------- Спільні папки: NetrShareEnum через канал srvsvc ---------- */
 
-static int pipe_write(smb *s, const smb_file *f, const uint8_t *data, size_t len) {
-    uint8_t pkt[4 + HDR + 48 + 512] = { 0 }, *b = pkt + 4 + HDR;
-    if (len > 512) { return SMB_EOTHER; }
+static int put(smb *s, const smb_file *f, uint64_t at, const uint8_t *data, size_t len) {
+    uint8_t *pkt = len <= 65536 ? calloc(1, 4 + HDR + 48 + len) : 0, *b;
+    int err;
+    if (!pkt) { return SMB_EOTHER; }
+    b = pkt + 4 + HDR;
     p16(b, 49);
     p16(b + 2, HDR + 48);
     p32(b + 4, (uint32_t)len);
     memcpy(b + 16, f->id, 16);
     memcpy(b + 48, data, len);
-    return ask(s, WRITE, pkt, 48 + len);
+    p64(b + 8, at);
+    err = ask(s, WRITE, pkt, 48 + len);
+    free(pkt);
+    return err;
+}
+
+/* Новіша половина журналу, з початку рядка. Байти в *out звільняє той, хто викликав. */
+static int newer_half(smb *s, const smb_file *f, uint32_t want, uint8_t **out, size_t *len) {
+    const uint8_t *data;
+    uint8_t *p, *line;
+    uint32_t have = 0;
+    long n;
+    if (want > f->size) { want = (uint32_t)f->size; }
+    p = malloc(want + 1);
+    if (!p) { return SMB_EOTHER; }
+    while (have < want) {
+        n = smb_read(s, f, f->size - want + have, want - have, &data);
+        if (n <= 0) { free(p); return n ? (int)n : SMB_EOTHER; }
+        memcpy(p + have, data, (size_t)n);
+        have += (uint32_t)n;
+    }
+    line = memchr(p, '\n', have);
+    *len = line ? have - (size_t)(line + 1 - p) : 0;
+    if (line) { memmove(p, line + 1, *len); }
+    *out = p;
+    return SMB_OK;
+}
+
+int smb_append(smb *s, const char *share, const char *path, const void *data, size_t len, uint32_t max) {
+    smb_file f;
+    uint8_t *kept = 0;
+    size_t left = 0, at, n;
+    int err = tree(s, share);
+    if (!err) { err = create(s, path, 0x87, OPEN_OR_CREATE, &f); } /* читати, писати, дописувати, бачити розмір */
+    if (err) { return err; }
+    if (f.dir) { smb_done(s, &f); return SMB_EDENIED; }
+    if (f.size + len > max) {
+        err = newer_half(s, &f, max / 2, &kept, &left);
+        smb_done(s, &f);
+        if (!err) { err = create(s, path, 0x87, START_OVER, &f); }
+        if (err) { free(kept); return err; }
+        for (at = 0; at < left && !err; at += n) {
+            n = left - at < 65536 ? left - at : 65536;
+            err = put(s, &f, at, kept + at, n);
+        }
+        free(kept);
+        f.size = left;
+    }
+    if (!err) { err = put(s, &f, f.size, data, len); }
+    smb_done(s, &f);
+    return err;
 }
 
 /* Одна відповідь RPC, складена з фрагментів: лише корисна частина, без заголовків по 24 байти. */
@@ -672,9 +726,9 @@ int smb_shares(smb *s, void (*each)(void *arg, const char *name), void *arg) {
     uint32_t count, units;
     smb_file f;
     int n, err = tree(s, "IPC$");
-    if (!err) { err = create(s, "srvsvc", 0x0012019F, &f); }
+    if (!err) { err = create(s, "srvsvc", 0x0012019F, OPEN, &f); }
     if (err) { return err; }
-    err = pipe_write(s, &f, bind, sizeof bind);
+    err = put(s, &f, 0, bind, sizeof bind);
     if (!err) { err = pipe_reply(s, &f, &r, &len); }
     free(r);
     r = 0;
@@ -699,7 +753,7 @@ int smb_shares(smb *s, void (*each)(void *arg, const char *name), void *arg) {
         at += 28;
         p16(req + 8, (uint32_t)at);
         p32(req + 16, (uint32_t)at - 24);
-        err = pipe_write(s, &f, req, at);
+        err = put(s, &f, 0, req, at);
     }
     if (!err) { err = pipe_reply(s, &f, &r, &len); }
     if (!err) {

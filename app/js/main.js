@@ -67,8 +67,11 @@
     setInterval(clock, 10000);
     clock();
 
+    function version() { try { return tizen.application.getAppInfo().version; } catch (e) { return 'без телевізора'; } }
+
     App.Nas.init();
     App.History.init();
     App.Usb.init(App.usbChanged);
     App.start();
+    App.Log.add('Сеанс ' + version() + ' запущено');
 }());

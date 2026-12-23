@@ -349,6 +349,8 @@ App.Nas = (function () {
         ofFolder: function (key) { return byId(key.split('/')[0]); },
         fileUrl: function (path) { return App.Usb.owns(path) ? App.Usb.fileUrl(path) : base + '/file/' + url(path); },
         bytes: function (path, cb) { if (App.Usb.owns(path)) { App.Usb.bytes(path, cb); return; } send('GET', '/file/' + url(path), null, cb, true); },
+        /* Дописує рядки в журнал у цій папці: cb(err) */
+        log: function (key, text, cb) { send('POST', '/log/' + url(key), text, cb); },
         forgetCache: function () { cache = {}; },
         restart: function () { cache = {}; if (dead && !CONFIG.BRIDGE) { tries = 0; start(); } }
     };

@@ -1,0 +1,45 @@
+@title: bad_open
+@context: AVI відкрився без покажчика, як буває на телевізорі: апка сама відкриває його знову, перемотка працює, а збій записано в журнал на диску.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: AVI спочатку: дві невдалі спроби непомітні
+    NAVIGATE to '{site}/?net=empty&usb=a'
+    VERIFY that 'Виділено: ФлешкаПапок: 1' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Фільми' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Старе' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Німе кіно' is present
+    PRESS Shift+F9
+    PRESS Enter
+    VERIFY that 'Грає Німе кіно (1925).avi' is present
+    PRESS F6
+    VERIFY that 'з місця 1:00' is present
+    VERIFY that 'Не вдалося перемотати' is NOT present
+    PRESS F4
+    USE NoProblems
+
+STEP 2: Продовження з диска: місце те саме
+    USE AddSeries
+    USE OpenSeason
+    USE WatchTwoMinutes
+    PRESS Shift+F9
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    VERIFY that 'з місця 2:00' is present
+    PRESS F6
+    VERIFY that 'з місця 3:00' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+    USE NoProblems
+
+STEP 3: Усе це є в журналі
+    NAVIGATE to '{site}/journal'
+    VERIFY that 'Відкриваємо' is present
+    VERIFY that 'Відкрилося без перемотки' is present
+    VERIFY that 'спроба 3, місце 2:00' is present
+    VERIFY that 'Вийшли, місце 3:00' is present
+
+DONE.
