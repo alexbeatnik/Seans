@@ -1,0 +1,64 @@
+@title: start_folder
+@context: Папка, яка відкривається одразу під час запуску: з флешки, з мережевого диска, коли флешки немає і коли її вставили пізніше.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Вибрати папку на флешці
+    NAVIGATE to '{site}/?net=empty&usb=a'
+    VERIFY that 'Виділено: Флешка' is present
+    PRESS ArrowRight
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Відкривати одразуГоловна' is present
+    PRESS Enter
+    VERIFY that 'Що відкривати під час запуску' is present
+    VERIFY that 'Виділено: Головна' is present
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Флешка' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Відкривати цю папку' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Фільми' is present
+    PRESS Enter
+    VERIFY that 'Тут відео: 2, папок: 1' is present
+    PRESS Enter
+    VERIFY that 'Під час запуску відкриватиметься «Фільми»' is present
+    VERIFY that 'Моя бібліотека' is present
+
+STEP 2: Після перезапуску відкрита вона, а «Назад» веде на головну
+    NAVIGATE to '{site}/?net=empty&usb=ab'
+    VERIFY that 'Виділено: Старе' is present
+    VERIFY that 'Довга дорога' is present
+    PRESS Escape
+    VERIFY that 'Моя бібліотека' is present
+    VERIFY that 'Відкривати одразу' is present
+
+STEP 3: Флешки немає: головна, а коли вставили, папка відкривається сама
+    NAVIGATE to '{site}/?net=empty'
+    VERIFY that 'Не вдалося прочитати флешку. Перевірте, чи її вставлено.' is present
+    VERIFY that 'Моя бібліотека' is present
+    PRESS F12
+    VERIFY that 'Виділено: Старе' is present
+
+STEP 4: Людина вже щось робить на головній: сама папка не відкривається
+    NAVIGATE to '{site}/?net=empty'
+    VERIFY that 'Моя бібліотека' is present
+    PRESS ArrowRight
+    PRESS F12
+    VERIFY that 'Папки й флешки' is present
+    VERIFY that 'Моя бібліотека' is present
+
+STEP 5: Повернути головну
+    NAVIGATE to '{site}/?net=empty&usb=a'
+    VERIFY that 'Виділено: Старе' is present
+    PRESS Escape
+    PRESS ArrowRight
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Відкривати одразуФільми' is present
+    PRESS Enter
+    PRESS Enter
+    VERIFY that 'Під час запуску відкриватиметься головна' is present
+    NAVIGATE to '{site}/?net=empty&usb=a'
+    VERIFY that 'Виділено: Флешка' is present
+    USE NoProblems
+
+DONE.

@@ -97,16 +97,25 @@ App.Library = (function () {
 
     Screen.prototype.load = function () {
         var self = this, dir = this.crumbs[this.crumbs.length - 1], ask = ++this.ask;
-        if (!dir) { this.drawRoot(App.Nas.folders()); return; }
+        if (!dir) { this.home = true; this.drawRoot(App.Nas.folders()); return; }
         this.reset();
-        this.note('Завантаження…');
+        this.note(this.auto ? 'Відкриваємо «' + dir.title + '»… «Назад» веде на головну.' : 'Завантаження…');
         App.Nas.folder(dir.key, function (err, data) {
             if (ask !== self.ask) { return; }
+            if (err && self.auto) { App.pop(); App.toast(App.problem(err)); return; }
+            self.auto = false;
             if (err) { self.fail(err); return; }
             App.History.continueIn(dir.key, function (it) {
                 if (ask === self.ask) { self.drawFolder(data, it); }
             });
         });
+    };
+
+    /* Флешку вставили чи витягли. Доки людина нічого не натиснула, виділеним лишається перше. */
+    Screen.prototype.refresh = function () {
+        if (!this.home) { return; }
+        if (!this.touched) { this.sections = []; this.s = this.i = 0; }
+        this.drawRoot(App.Nas.folders());
     };
 
     Screen.prototype.reset = function () {
@@ -165,7 +174,7 @@ App.Library = (function () {
     };
 
     Screen.prototype.drawRoot = function (list) {
-        var self = this, items = App.History.continueList(12), welcome;
+        var self = this, items = App.History.continueList(12), usb = App.Usb.drives(), start = App.startDir(), welcome;
         this.reset();
         function play(it) { self.playItem(it); }
         function forget(it) { App.History.forget(it.entry); self.load(); }
@@ -184,17 +193,23 @@ App.Library = (function () {
         } else {
             welcome = App.el('div', 'hero welcome');
             welcome.appendChild(App.el('b', '', 'Моя бібліотека'));
-            welcome.appendChild(App.el('span', '', list.length ? 'Тут з’являться відео, які ви почали дивитися.' : 'Додайте папку з відео на мережевому диску.'));
+            welcome.appendChild(App.el('span', '', list.length || usb.length ? 'Тут з’являться відео, які ви почали дивитися.' :
+                (App.Usb.reading() ? 'Читаємо флешку…' : 'Вставте флешку або додайте папку з мережевого диска.')));
             this.inner.appendChild(welcome);
             this.bottom += 340;
         }
-        this.title('Папки', list.length);
+        this.title(usb.length ? 'Папки й флешки' : 'Папки', list.length + usb.length);
         this.dirs(list.map(function (d) {
             var it = self.dirItem(shownDir(d));
             it.red = function () { App.removeFolder(it.dir); };
             it.hint = 'Прибрати папку';
             return it;
-        }).concat([{ id: 'add', dir: { title: 'Додати папку' }, icon: 'plus', act: true, go: App.addFolder }],
+        }).concat(usb.map(function (d) {
+            var it = self.dirItem(d);
+            it.icon = 'usb';
+            return it;
+        }), [{ id: 'add', dir: { title: 'Додати папку' }, icon: 'plus', act: true, go: App.addFolder }],
+            list.length || usb.length || start ? [{ id: 'start', dir: { title: 'Відкривати одразу', sub: start ? start[start.length - 1].title : 'Головна' }, icon: 'home', act: true, go: App.chooseStart }] : [],
             App.History.any() ? [{ id: 'clear', dir: { title: 'Скинути історію' }, icon: 'restart', act: true, go: App.clearHistory }] : []));
         this.done();
     };
@@ -204,11 +219,13 @@ App.Library = (function () {
         return { key: d.key, title: n.title, sub: n.sub };
     }
 
+    function crumb(d) { return { key: d.key, title: d.title + (/^Сезон/.test(d.sub || '') ? ', ' + d.sub.split(' · ')[0].toLowerCase() : '') }; }
+
     Screen.prototype.dirItem = function (d) {
         var self = this;
         return {
             id: 'd:' + d.key, dir: d, icon: 'folder',
-            go: function () { App.push(new Screen(self.crumbs.concat([{ key: d.key, title: d.title + (/^Сезон/.test(d.sub || '') ? ', ' + d.sub.split(' · ')[0].toLowerCase() : '') }]))); }
+            go: function () { App.push(new Screen(self.crumbs.concat([crumb(d)]))); }
         };
     };
 
@@ -283,6 +300,7 @@ App.Library = (function () {
 
     Screen.prototype.key = function (k) {
         var sec = this.sections[this.s], col, to, it;
+        this.touched = true;
         if (this.pending) {
             if (k === 'ok' || k === 'play') { return; }
             this.pending = false;
@@ -329,5 +347,7 @@ App.Library = (function () {
         });
     };
 
+    Screen.shown = shownDir;
+    Screen.crumb = crumb;
     return Screen;
 }());

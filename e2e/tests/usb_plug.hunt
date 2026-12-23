@@ -1,0 +1,44 @@
+@title: usb_plug
+@context: Флешку вставляють і витягають, коли апка вже відкрита.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: На екрані пошуку диска з’являється шлях до флешки
+    NAVIGATE to '{site}/?net=empty'
+    VERIFY that 'Дисків не знайдено' is present
+    VERIFY that 'Дивитися з флешки' is NOT present
+    PRESS F12
+    VERIFY that 'Виділено: Дивитися з флешки' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Флешка' is present
+
+STEP 2: Флешку витягли під час перегляду
+    PRESS Enter
+    VERIFY that 'Виділено: Фільми' is present
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Грає Вечір (2018).mp4' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    PRESS F12
+    VERIFY that 'Не вдалося прочитати відео. Перевірте, чи вставлено флешку' is present
+    PRESS Escape
+    VERIFY that 'Плеєр вимкнено' is present
+
+STEP 3: Без флешки її папка каже, що сталося, а на головній її немає
+    PRESS ArrowUp
+    PRESS Enter
+    VERIFY that 'Не вдалося прочитати флешку. Перевірте, чи її вставлено.' is present
+    PRESS Escape
+    PRESS Escape
+    VERIFY that 'Вставте флешку або додайте папку з мережевого диска.' is present
+    VERIFY that 'Ви дивилися' is NOT present
+
+STEP 4: Флешку повернули: плитка й місце у фільмі на місці
+    PRESS F12
+    VERIFY that 'Папки й флешки' is present
+    VERIFY that 'Залишилося 33 хв' is present
+    USE NoProblems
+
+DONE.

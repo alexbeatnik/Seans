@@ -52,7 +52,7 @@
             if (k === 'ok' || k === 'down' || e.keyCode === 65376) { App.top().key('down'); } else if (k === 'up') { App.top().key('up'); }
             return;
         }
-        if (!k) { return; }
+        if (!k || !App.top()) { return; }
         e.preventDefault();
         App.top().key(k);
     });
@@ -69,5 +69,6 @@
 
     App.Nas.init();
     App.History.init();
+    App.Usb.init(App.usbChanged);
     App.start();
 }());

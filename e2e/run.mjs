@@ -34,10 +34,10 @@ const disk = {
 };
 const srt = '1\n00:00:00,000 --> 00:30:00,000\nСубтитри з диска\n';
 
-/* Мережа: home — диск знайдеться, empty — ні, slow — відповідає за секунду. Вибирається адресою ?net=… */
+/* Мережа: home — диск знайдеться, empty — ні, slow — відповідає за секунду, down — вхід є, а папок не віддає. Вибирається адресою ?net=… */
 function bridge(net, way, body, send) {
   const [what, ...rest] = way.split('/');
-  if (what === 'scan') return send(200, { nas: net !== 'empty' && way.endsWith('/1-64') ? [{ host: 'nas.test', name: 'Домашній диск' }] : [] });
+  if (what === 'scan') return send(200, { nas: net !== 'empty' && net !== 'down' && way.endsWith('/1-64') ? [{ host: 'nas.test', name: 'Домашній диск' }] : [] });
   if (what === 'nas') {
     const f = new URLSearchParams(body);
     if (f.get('host') !== 'nas.test') return send(502, { error: 'network' });
@@ -45,6 +45,7 @@ function bridge(net, way, body, send) {
     return send(200, { shares: ['Серіали', 'Кіно'] });
   }
   const key = rest.slice(1).join('/');
+  if (net === 'down') return send(502, { error: 'network' });
   if (what === 'list') return disk[key] ? setTimeout(() => send(200, { items: disk[key] }), net === 'slow' ? 1000 : 0) : send(404, { error: 'notfound' });
   if (what === 'file' && key.endsWith('.srt')) return send(200, srt);
   return send(404, { error: 'notfound' });
@@ -75,7 +76,7 @@ await new Promise((ok) => server.listen(Number(process.env.E2E_PORT) || 0, '127.
 const site = `http://127.0.0.1:${server.address().port}`;
 
 const args = process.argv.slice(2);
-if (args.includes('--stand')) console.log(`${site}  (диск nas.test, логін olena, пароль stand; ?net=empty і ?net=slow — інша мережа)`);
+if (args.includes('--stand')) console.log(`${site}  (диск nas.test, логін olena, пароль stand; ?net=empty і ?net=slow — інша мережа; ?usb=a і ?usb=ab — вставлені флешки)`);
 else {
   const manul = process.env.MANUL || 'manul', targets = args.some((a) => a.endsWith('.hunt')) ? [] : ['tests/'];
   const run = spawn(manul, ['run', '--var', `site=${site}`, ...args, ...targets], { cwd: here, stdio: 'inherit' });

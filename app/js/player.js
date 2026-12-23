@@ -180,6 +180,7 @@ App.Player = (function () {
 
     function reason(type) {
         type = String(type || '');
+        if (App.Usb.owns(S.file.path) && !/NOT_SUPPORTED|FORMAT|CODEC/i.test(type)) { return 'Не вдалося прочитати відео. Перевірте, чи вставлено флешку'; }
         if (/CONNECTION|NETWORK/i.test(type)) { return 'Зв’язок із NAS перервався'; }
         if (/NOT_SUPPORTED|FORMAT|CODEC/i.test(type)) { return 'Телевізор не підтримує формат цього файлу'; }
         return 'Не вдалося відтворити відео' + (type ? ' (' + type + ')' : '');
@@ -313,6 +314,8 @@ App.Player = (function () {
 
     function fail(text) {
         var name = S.file, list = [{ text: 'Спробувати ще раз', go: function () { open(name, S.crumbs, S.files); } }];
+        /* витягли флешку чи зник диск: місце не губимо */
+        if (S.time >= 5000) { save(); }
         S.ready = false;
         clearInterval(S.timer);
         busy(false);

@@ -1,0 +1,59 @@
+@title: usb
+@context: Флешка в телевізорі: апка сама її показує, грає з неї, бере субтитри поруч і впізнає її, коли телевізор побачив флешки в іншому порядку.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Перший запуск із флешкою не питає про мережевий диск
+    NAVIGATE to '{site}/?net=empty&usb=a'
+    VERIFY that 'Моя бібліотека' is present
+    VERIFY that 'Папки й флешки' is present
+    VERIFY that 'Виділено: ФлешкаПапок: 1 · Відео: 2' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Фільми' is present
+
+STEP 2: Зіпсований запис не ховає решту папки
+    PRESS Enter
+    VERIFY that 'Виділено: Старе' is present
+    VERIFY that 'Біла ніч' is present
+    VERIFY that 'Довга дорога' is present
+    PRESS Escape
+    VERIFY that 'Виділено: Фільми' is present
+
+STEP 3: Назва зі знаками «%», «#» і «?» відкривається
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Вечір' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Концерт 100% #1 чи ні?' is present
+    PRESS Enter
+    VERIFY that 'Грає Концерт 100% #1 чи ні?.mkv' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+
+STEP 4: Субтитри з флешки
+    PRESS ArrowUp
+    PRESS Enter
+    VERIFY that 'Грає Вечір (2018).mp4' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    REPEAT 6 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Субтитри' is present
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Субтитри з флешки' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+
+STEP 5: Дві флешки в іншому порядку, а місце в фільмі те саме
+    NAVIGATE to '{site}/?net=empty&usb=ba'
+    VERIFY that 'Виділено: Ви дивилисяВечір' is present
+    VERIFY that 'Флешка 2' is present
+    PRESS Enter
+    VERIFY that 'Грає Вечір (2018).mp4' is present
+    VERIFY that 'з місця 2:00' is present
+    PRESS F4
+    USE NoProblems
+
+DONE.

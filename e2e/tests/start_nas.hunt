@@ -1,0 +1,46 @@
+@title: start_nas
+@context: Під час запуску відкривається папка з мережевого диска. Диск мовчить: лишається головна. Папку прибрали: налаштування більше не діє.
+@tags: regression
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Вибрати папку на диску
+    USE AddSeries
+    PRESS ArrowRight
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Відкривати одразуГоловна' is present
+    PRESS Enter
+    PRESS ArrowRight
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Відкривати цю папку' is present
+    PRESS Enter
+    VERIFY that 'Під час запуску відкриватиметься «Серіали»' is present
+
+STEP 2: Диск відповідає повільно, «Назад» не чекає на нього
+    NAVIGATE to '{site}/?net=slow'
+    VERIFY that 'Виділено: Маяк' is present
+    NAVIGATE to '{site}/?net=slow'
+    PRESS Escape
+    VERIFY that 'Моя бібліотека' is present
+    WAIT 1.5
+    VERIFY that 'Моя бібліотека' is present
+
+STEP 3: Диск не відповідає
+    NAVIGATE to '{site}/?net=down'
+    VERIFY that 'NAS не відповідає.' is present
+    VERIFY that 'Моя бібліотека' is present
+
+STEP 4: Папку прибрано
+    NAVIGATE to '{site}/'
+    VERIFY that 'Виділено: Маяк' is present
+    PRESS Escape
+    VERIFY that 'Виділено: Серіали' is present
+    PRESS F1
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Вставте флешку або додайте папку з мережевого диска.' is present
+    NAVIGATE to '{site}/'
+    VERIFY that 'Виділено: Домашній диск' is present
+    USE NoProblems
+
+DONE.

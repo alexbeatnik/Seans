@@ -1,5 +1,5 @@
 /*
- * Папки з NAS. Мережевий диск читає модуль nas/nas.nmf (Native Client), що працює в самому телевізорі;
+ * Папки з NAS, а через App.Usb і з флешок. Мережевий диск читає модуль nas/nas.nmf (Native Client), що працює в самому телевізорі;
  * апка й плеєр звертаються до нього по HTTP на 127.0.0.1.
  */
 App.Nas = (function () {
@@ -225,6 +225,12 @@ App.Nas = (function () {
         }, function () { cb(false); });
     }
 
+    /* Сирий перелік: cb(err, [{name, dir, size}]) */
+    function items(key, cb) {
+        if (App.Usb.owns(key)) { App.Usb.folder(key, cb); return; }
+        send('GET', '/list/' + url(key), null, function (err, r) { cb(err, r && r.items); });
+    }
+
     /* Вміст папки: cb(err, {dirs: [{key, title}], files: [...]}) */
     function folder(key, cb) {
         load(key, function (err, data) {
@@ -236,11 +242,11 @@ App.Nas = (function () {
     function load(key, cb) {
         var now = Date.now(), hit = cache[key], original = cache;
         if (hit && now - hit.time < 60000) { hit.used = now; cb(null, hit.data); return; }
-        send('GET', '/list/' + url(key), null, function (err, list) {
+        items(key, function (err, list) {
             var data = { dirs: [], files: [] }, srt;
             if (err) { cb(err); return; }
-            srt = indexSubs(list.items);
-            list.items.forEach(function (x) {
+            srt = indexSubs(list);
+            list.forEach(function (x) {
                 var path = key + '/' + x.name, name = shown(x.name);
                 if (HIDDEN.test(x.name)) { return; }
                 if (x.dir) { data.dirs.push({ key: path, name: name, title: name }); return; }
@@ -341,8 +347,8 @@ App.Nas = (function () {
         folders: function () { return folders.slice(); },
         nases: function () { return nases.slice(); },
         ofFolder: function (key) { return byId(key.split('/')[0]); },
-        fileUrl: function (path) { return base + '/file/' + url(path); },
-        bytes: function (path, cb) { send('GET', '/file/' + url(path), null, cb, true); },
+        fileUrl: function (path) { return App.Usb.owns(path) ? App.Usb.fileUrl(path) : base + '/file/' + url(path); },
+        bytes: function (path, cb) { if (App.Usb.owns(path)) { App.Usb.bytes(path, cb); return; } send('GET', '/file/' + url(path), null, cb, true); },
         forgetCache: function () { cache = {}; },
         restart: function () { cache = {}; if (dead && !CONFIG.BRIDGE) { tries = 0; start(); } }
     };

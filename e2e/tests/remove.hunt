@@ -23,7 +23,7 @@ STEP 2: Прибрати папку
     PRESS F1
     PRESS ArrowDown
     PRESS Enter
-    VERIFY that 'Додайте папку з відео на мережевому диску.' is present
+    VERIFY that 'Вставте флешку або додайте папку з мережевого диска.' is present
     USE NoProblems
 
 DONE.

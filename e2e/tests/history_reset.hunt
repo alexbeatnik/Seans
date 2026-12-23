@@ -12,8 +12,8 @@ STEP 1: Є що скидати
     REPEAT 3 TIMES:
         PRESS Escape
     VERIFY that 'Виділено: Серіали' is present
-    PRESS ArrowRight
-    PRESS ArrowRight
+    REPEAT 3 TIMES:
+        PRESS ArrowRight
     VERIFY that 'Виділено: Скинути історію' is present
 
 STEP 2: Перша відповідь безпечна

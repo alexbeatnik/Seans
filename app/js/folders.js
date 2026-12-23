@@ -2,6 +2,7 @@
 (function () {
     App.problem = function (err) {
         var k = err && err.kind;
+        if (k === 'usb') { return 'Не вдалося прочитати флешку. Перевірте, чи її вставлено.'; }
         if (k === 'network') { return 'NAS не відповідає. Перевірте, що він увімкнений і в тій самій мережі, що й телевізор.'; }
         if (k === 'auth') { return 'NAS не прийняв логін чи пароль.'; }
         if (k === 'denied') { return 'З цим логіном папка закрита.'; }
@@ -60,8 +61,11 @@
         return s;
     }
 
-    /* Диски, які відповіли в домашній мережі. Далі вхід на вибраний, після нього done(nas, спільні папки). */
-    App.diskScreen = function (done) {
+    /*
+     * Диски, які відповіли в домашній мережі. Далі вхід на вибраний, після нього done(nas, спільні папки).
+     * first — перший запуск, головної ще немає: звідси можна піти й до флешки.
+     */
+    App.diskScreen = function (done, first) {
         var s = panel('Мережевий диск'), key = s.key, disks = [], stop = null, moved = false;
         function list(ended) {
             var on = moved && s.items[s.i] ? s.items[s.i].textContent : '';
@@ -71,6 +75,7 @@
                 b.className += ' disk';
                 if (d.name) { b.appendChild(App.el('small', '', d.host)); }
             });
+            if (first && App.Usb.any()) { s.button('Дивитися з флешки', function () { App.reset(new App.Library([])); }, 'usb'); }
             if (ended) { s.button('Шукати знову', search, 'search'); }
             s.button('Ввести адресу вручну', function () { App.push(App.loginScreen(null, done)); }, 'settings');
             /* список росте, а виділення лишається на тій самій кнопці */
@@ -95,6 +100,7 @@
                 list(true);
             });
         }
+        s.refresh = function () { list(!stop); };
         s.hide = function () {
             if (stop) { stop(); stop = null; s.say(disks.length ? 'Виберіть свій диск.' : 'Виконайте пошук або введіть адресу диска.'); list(true); }
         };
@@ -201,8 +207,83 @@
         App.push(s);
     };
 
+    /* ---------- Папка, яка відкривається під час запуску ---------- */
+
+    /* Шлях до неї, як у App.Library, або null: тоді відкривається головна. */
+    App.startDir = function () {
+        var way, top;
+        try { way = JSON.parse(App.store.get('start')); } catch (e) { return null; }
+        if (!Array.isArray(way) || !way.length || !way.every(function (c) { return c && typeof c.key === 'string'; })) { return null; }
+        top = App.Nas.folders().concat(App.Usb.drives()).filter(function (d) { return d.key === way[0].key; })[0];
+        /* папку прибрали з апки; флешка ж може з'явитися згодом */
+        if (!top && !App.Usb.owns(way[0].key)) { return null; }
+        if (top && App.Usb.owns(top.key)) { way[0].title = top.title; }
+        return way;
+    };
+
+    function startPicker(crumbs) {
+        var s = new App.Library(crumbs, 'Відкривати одразу'), here = crumbs[crumbs.length - 1];
+        function open(icon) {
+            return function (d) {
+                return { id: 'd:' + d.key, dir: d, icon: icon, go: function () { App.push(startPicker(crumbs.concat([App.Library.crumb(d)]))); } };
+            };
+        }
+        function choose(way) {
+            App.store.set('start', way ? JSON.stringify(way) : '');
+            App.reset(new App.Library([]));
+            App.toast(way ? 'Під час запуску відкриватиметься «' + here.title + '»' : 'Під час запуску відкриватиметься головна');
+        }
+        s.load = function () {
+            var ask = ++s.ask;
+            s.reset();
+            if (!here) {
+                s.title('Що відкривати під час запуску');
+                s.dirs([{ id: 'home', dir: { title: 'Головна' }, icon: 'home', go: function () { choose(null); } }].concat(
+                    App.Nas.folders().map(App.Library.shown).map(open('folder')), App.Usb.drives().map(open('usb'))));
+                s.done();
+                return;
+            }
+            s.note('Завантаження…');
+            App.Nas.folder(here.key, function (err, data) {
+                if (ask !== s.ask) { return; }
+                s.reset();
+                if (err) { s.note(App.problem(err)); s.done(); return; }
+                s.buttons([{ text: 'Відкривати цю папку', go: function () { choose(crumbs); } }]);
+                s.note('Тут відео: ' + data.files.length + ', папок: ' + data.dirs.length);
+                s.dirs(data.dirs.map(open('folder')));
+                s.done();
+            });
+        };
+        return s;
+    }
+
+    App.chooseStart = function () { App.push(startPicker([])); };
+
+    /* Поверх головної, щоб «Назад» вів на неї. Не відкрилася — лишається головна. */
+    function openStart(way) {
+        var s = new App.Library(way);
+        s.auto = true;
+        App.push(s);
+    }
+
+    /* Телевізор міг увімкнутися щойно й ще не побачити флешку: відкриємо, коли вона з'явиться, якщо людина ще нічого не натиснула. */
+    App.usbChanged = function () {
+        var s = App.top(), way = App.startDir();
+        if (!s) { return; }
+        if (s.home && !s.touched && way && App.Usb.owns(way[0].key) && Date.now() - began < 60000 &&
+                App.Usb.drives().some(function (d) { return d.key === way[0].key; })) { openStart(way); return; }
+        if (s.refresh) { s.refresh(); }
+    };
+
+    var began = Date.now();
+
     App.start = function () {
-        if (App.Nas.folders().length) { App.reset(new App.Library([])); return; }
-        App.reset(App.diskScreen(opened));
+        var way = App.startDir();
+        if (way || App.Nas.folders().length) {
+            App.reset(new App.Library([]));
+            if (way) { openStart(way); }
+            return;
+        }
+        App.Usb.whenKnown(function () { App.reset(App.Usb.any() ? new App.Library([]) : App.diskScreen(opened, true)); });
     };
 }());

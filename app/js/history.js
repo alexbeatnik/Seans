@@ -104,11 +104,11 @@ App.History = (function () {
 
     /* «Продовжити перегляд»: недодивлене й наступне в папці після переглянутого, нові спершу. */
     function continueList(limit) {
-        var all = recent(), out = [], used = {}, tops = App.Nas.folders().map(function (d) { return d.key; }), i, r, f;
+        var all = recent(), out = [], used = {}, tops = App.Nas.folders().concat(App.Usb.drives()).map(function (d) { return d.key; }), i, r, f;
         for (i = 0; i < all.length && out.length < limit; i++) {
             r = all[i];
             f = r.done ? r.next : r;
-            /* папку прибрали з апки: її історія чекає, доки папку додадуть знову */
+            /* папку прибрали з апки чи витягли флешку: історія чекає, доки вони з'являться знову */
             if (!f || used[f.path] || (r.done && rows[f.path]) || tops.indexOf(r.crumbs[0].key) < 0) { continue; }
             used[f.path] = true;
             out.push(item(f, r.crumbs, r, r.done ? r.title : '', r.path));

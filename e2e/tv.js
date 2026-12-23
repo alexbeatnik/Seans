@@ -1,10 +1,10 @@
 /*
- * Підставний телевізор для тестів у браузері: плеєр AVPlay без відео, кнопки пульта на F-клавішах і службовий рядок угорі.
+ * Підставний телевізор для тестів у браузері: плеєр AVPlay без відео, флешки, кнопки пульта на F-клавішах і службовий рядок угорі.
  * Рядок показує те, чого сценарій Manul сам не бачить: що виділено, що й звідки грає, скільки переліків прочитано й чи є помилки.
  */
 (function () {
     var DURATION = 2100000, REMOTE = { F1: 403, F2: 415, F3: 19, F4: 413, F6: 417, F7: 412 };
-    var state = 'NONE', listener = {}, file = '', at = 0, audio = 1, badSeek = false, lists = 0, problems = [], bar;
+    var state = 'NONE', listener = {}, file = '', at = 0, audio = 1, badSeek = false, lists = 0, problems = [], fromUsb = false, bar;
 
     function problem(text) { if (problems.indexOf(text) < 0) { problems.push(text); } }
     window.addEventListener('error', function (e) {
@@ -24,6 +24,59 @@
         return open.apply(this, arguments);
     };
 
+    /* ---------- Флешки: ?usb=a, ?usb=ab або ?usb=ba (ті самі дві, але телевізор побачив їх в іншому порядку) ---------- */
+
+    var GB = 1073741824, plugged = ((/[?&]usb=([ab]+)/.exec(location.search) || [])[1] || '').split('').filter(Boolean), STICKS = {
+        a: {
+            '': ['.device_info_aaaa-1', 'Фільми/', 'Вечір (2018).mp4', 'Вечір (2018).uk.srt', 'Концерт 100% #1 чи ні?.mkv', 'нотатки.txt'],
+            '/Фільми': ['Довга дорога (2015).mkv', '!', 'Біла ніч (2016).mkv', 'Старе/'],
+            '/Фільми/Старе': ['Німе кіно (1925).avi']
+        },
+        b: { '': ['.device_info_bbbb-2', 'Берег/'], '/Берег': ['Берег.S01E1.mkv', 'Берег.S01E2.mkv'] }
+    };
+    function mount(i) { return 'sd' + 'abc'.charAt(i) + '1'; }
+
+    function node(stick, label, way) {
+        var dir = STICKS[stick][way], name = way.split('/').pop();
+        return {
+            name: name, isDirectory: !!dir, fileSize: dir ? undefined : (/\.srt$/.test(name) ? 90 : 5 * GB),
+            toURI: function () { return 'file:///opt/storage/usb/' + label.replace('removable_', '') + way; },
+            listFiles: function (ok) {
+                setTimeout(function () {
+                    ok(dir.map(function (n) {
+                        if (n === '!') { return { get name() { throw new Error('IOError'); } }; }
+                        return node(stick, label, way + '/' + n.replace('/', ''));
+                    }));
+                }, 20);
+            },
+            openStream: function (mode, ok) {
+                var text = unescape(encodeURIComponent('1\n00:00:00,000 --> 00:30:00,000\nСубтитри з флешки\n'));
+                ok({ readBytes: function () { return text.split('').map(function (c) { return c.charCodeAt(0); }); }, close: function () {} });
+            }
+        };
+    }
+
+    /* 'removable_sda1/Фільми' → файл, папка або null */
+    function entry(way) {
+        var m = /^removable_sd([abc])1(.*)$/.exec(way), stick = m && plugged['abc'.indexOf(m[1])], up;
+        if (!stick) { return null; }
+        up = STICKS[stick][m[2].replace(/\/[^\/]*$/, '')] || [];
+        return STICKS[stick][m[2]] || up.indexOf(m[2].split('/').pop()) >= 0 ? node(stick, way.slice(0, 14), m[2]) : null;
+    }
+
+    window.tizen = { filesystem: {
+        listStorages: function (ok) {
+            setTimeout(function () {
+                ok([{ label: 'internal0', type: 'INTERNAL', state: 'MOUNTED' }].concat(plugged.map(function (s, i) {
+                    return { label: 'removable_' + mount(i), type: 'EXTERNAL', state: 'MOUNTED' };
+                })));
+            }, 20);
+        },
+        resolve: function (way, ok, no) {
+            setTimeout(function () { var f = entry(way); if (f) { ok(f); } else { no({ name: 'NotFoundError' }); } }, 20);
+        }
+    } };
+
     /* Стани, у яких AVPlay приймає команду, за документацією Samsung */
     function need(name, states) {
         if (states.indexOf(state) >= 0) { return; }
@@ -32,7 +85,16 @@
     }
 
     window.webapis = { avplay: {
-        open: function (url) { need('open', ['NONE', 'IDLE']); file = decodeURIComponent(url.replace(/^.*\//, '')); at = 0; audio = 1; state = 'IDLE'; },
+        open: function (url) {
+            var local = /^file:\/\/\/opt\/storage\/usb\/(.*)$/.exec(url);
+            need('open', ['NONE', 'IDLE']);
+            if (local && !entry('removable_' + local[1])) { problem('AVPlay: немає файлу ' + url); throw new Error('PLAYER_ERROR_NONE'); }
+            file = local ? local[1].split('/').pop() : decodeURIComponent(url.replace(/^.*\//, ''));
+            fromUsb = !!local;
+            at = 0;
+            audio = 1;
+            state = 'IDLE';
+        },
         setListener: function (l) { listener = l; },
         setDisplayRect: function () { need('setDisplayRect', ['IDLE', 'READY', 'PLAYING', 'PAUSED']); },
         setDisplayMethod: function () {},
@@ -76,12 +138,17 @@
         document.dispatchEvent(press);
     }
 
-    /* F8 дограти відео до кінця, F9 зламати або полагодити перемотку, F10 тримати ↓, доки не мине 3000 рядків, F11 «OK» і одразу «Назад» */
+    /* F8 дограти відео до кінця, F9 зламати або полагодити перемотку, F10 тримати ↓, доки не мине 3000 рядків, F11 «OK» і одразу «Назад», F12 витягти або вставити першу флешку */
     window.addEventListener('keydown', function (e) {
         var code = REMOTE[e.key], i;
         if (e.key === 'F8') { at = DURATION; listener.onstreamcompleted(); }
         if (e.key === 'F9') { badSeek = !badSeek; }
         if (code) { remote(code); }
+        if (e.key === 'F12') {
+            e.preventDefault();
+            plugged = plugged.length ? [] : ['a'];
+            if (fromUsb && state === 'PLAYING' && !plugged.length) { listener.onerror('PLAYER_ERROR_INVALID_OPERATION'); }
+        }
         if (e.key === 'F11') { e.preventDefault(); remote(13); remote(27); }
         if (e.key === 'F10') {
             e.preventDefault();
