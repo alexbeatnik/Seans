@@ -15,6 +15,7 @@
 #define TV 1
 #endif
 
+#include "avi.h"
 #include "smb.h"
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -41,6 +42,7 @@
 #define IDLE_SEC 60
 #define CHUNK (512 * 1024)
 #define PATIENCE_MS 60000 /* стільки чекаємо на NAS, коли відео вже грає */
+#define INDEX_PAUSE_MS 100
 #define SCAN_ONCE 32   /* на телевізорі кожен сокет займає мегабайт */
 #define SCAN_MS 800
 #define LOG_NAME "seans.log"
@@ -436,11 +438,80 @@ static const char *kind(const char *path) {
     return "application/octet-stream";
 }
 
+/* Останнє відкрите відео. Великий AVI плеєр бачить з іншим покажчиком (див. avi.h), і складати його щоразу довго. */
+typedef struct { avi_view v; char *key; uint64_t size; int flat, refs; } view_t;
+static view_t *view_now;
+static pthread_mutex_t building = PTHREAD_MUTEX_INITIALIZER;
+typedef struct { smb *s; smb_file *f; } source;
+
+static long read_source(void *arg, uint64_t at, uint32_t len, const uint8_t **data) {
+    source *x = arg;
+    return smb_read(x->s, x->f, at, len > CHUNK ? CHUNK : len, data);
+}
+
+static void view_drop(view_t *w) {
+    int left;
+    if (!w) { return; }
+    pthread_mutex_lock(&lock);
+    left = --w->refs;
+    pthread_mutex_unlock(&lock);
+    if (!left) { avi_free(&w->v); free(w->key); free(w); }
+}
+
+static view_t *view_swap(view_t *w) {
+    view_t *old;
+    pthread_mutex_lock(&lock);
+    old = view_now;
+    view_now = w;
+    pthread_mutex_unlock(&lock);
+    return old;
+}
+
+/* Яким плеєр має побачити цей файл; 0 — таким, як є. Кожен виклик потребує view_drop. */
+static view_t *view_hold(conn *c, smb_file *f, const char *id, const char *share, const char *path) {
+    size_t len = strlen(id) + strlen(share) + strlen(path) + 3;
+    const char *type = kind(path);
+    long long began = now_ms();
+    source from;
+    view_t *w;
+    char *key;
+    int r;
+    if (strncmp(type, "video/", 6)) { return 0; }
+    if (strcmp(type, "video/x-msvideo")) { view_drop(view_swap(0)); return 0; }
+    key = malloc(len);
+    if (!key) { return 0; }
+    snprintf(key, len, "%s/%s/%s", id, share, path);
+    pthread_mutex_lock(&building);
+    pthread_mutex_lock(&lock);
+    w = view_now && view_now->size == f->size && !strcmp(view_now->key, key) ? view_now : 0;
+    if (w) { w->refs++; }
+    pthread_mutex_unlock(&lock);
+    if (!w && (w = calloc(1, sizeof *w))) {
+        view_drop(view_swap(0));
+        from.s = &c->s;
+        from.f = f;
+        r = avi_build(&w->v, read_source, &from, f->size);
+        w->key = key;
+        key = 0;
+        w->size = f->size;
+        w->flat = r > 0;
+        w->refs = 1;
+        if (r > 0) { note("покажчик AVI складено з %d шматків за %lld мс", w->v.pieces, now_ms() - began); }
+        if (r < 0) { note("покажчик AVI не прочитався за %lld мс, помилка %d", now_ms() - began, r); }
+        else { w->refs++; view_swap(w); }
+    }
+    pthread_mutex_unlock(&building);
+    free(key);
+    if (w && !w->flat) { view_drop(w); w = 0; }
+    return w;
+}
+
 static void do_file(int fd, char *rest, const char *range, int head_only) {
     char *id, *share, *path, head[512], part[96] = "", *e;
     conn *c = 0;
     smb_file f;
-    uint64_t from = 0, to, size;
+    view_t *w;
+    uint64_t from = 0, to, size, real, end, ram;
     uint32_t step = 65536;
     const uint8_t *data = 0;
     long n = 1;
@@ -453,7 +524,9 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
     while ((err == SMB_ENET || err == SMB_EOTHER) && midway && now_ms() < until && !gone(fd, 500));
     if (err) { note("запит %.40s: файл не відкрився за %lld мс, помилка %d", range ? range : "", now_ms() - began, err); reply_error(fd, err); return; }
     if (now_ms() - began > 3000) { note("запит %.40s: файл відкрився аж за %lld мс", range ? range : "", now_ms() - began); }
-    size = f.size;
+    real = f.size;
+    w = view_hold(c, &f, id, share, path);
+    size = w ? w->v.size : real;
     to = size;
     if (range && !strncasecmp(range, "bytes=", 6) && size) {
         range += 6;
@@ -474,6 +547,7 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
             out(fd, head, strlen(head));
             smb_done(&c->s, &f);
             give(c);
+            view_drop(w);
             return;
         }
         if (partial) { snprintf(part, sizeof part, "Content-Range: bytes %llu-%llu/%llu\r\n", (unsigned long long)from, (unsigned long long)to - 1, (unsigned long long)size); }
@@ -483,8 +557,22 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
     if (!out(fd, head, strlen(head)) || head_only) { from = to; }
     until = 0;
     while (from < to) {
-        n = c ? smb_read(&c->s, &f, from, to - from < step ? (uint32_t)(to - from) : step, &data) : SMB_ENET;
+        data = w ? avi_ram(&w->v, from, &ram) : 0;
+        if (data) {
+            if (ram > to - from) { ram = to - from; }
+            /*
+             * Покажчик, який приходить миттєво, плеєр здебільшого губить і відкриває фільм без перемотки. Коли після
+             * початку є пауза, як під час читання з диска, вдалих спроб удвічі більше.
+             */
+            end = from == w->v.tail && ram > step ? step : ram;
+            if (!out(fd, data, (size_t)end) || (end < ram && gone(fd, INDEX_PAUSE_MS))) { break; }
+            from += end;
+            continue;
+        }
+        end = w && to > w->v.tail ? w->v.tail : to;
+        n = c ? smb_read(&c->s, &f, from, end - from < step ? (uint32_t)(end - from) : step, &data) : SMB_ENET;
         if (n > 0) {
+            if (w) { avi_patch(&w->v, from, (uint8_t *)data, (size_t)n); }
             if (until) { note("читання з %llu пішло далі за %lld мс", (unsigned long long)from, now_ms() - began); }
             if (!out(fd, data, (size_t)n)) { break; }
             until = 0;
@@ -506,8 +594,9 @@ static void do_file(int fd, char *rest, const char *range, int head_only) {
         }
         drop(c);
         c = 0;
-        if (!open_file(id, share, path, 1, &c, &f) && f.size != size) { break; }
+        if (!open_file(id, share, path, 1, &c, &f) && f.size != real) { break; }
     }
+    view_drop(w);
     if (n <= 0) { drop(c); return; }
     smb_done(&c->s, &f);
     give(c);

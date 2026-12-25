@@ -101,7 +101,17 @@ App.Player = (function () {
     }
 
     function hideResume() { ui.resume.style.display = 'none'; }
-    function busy(on) { ui.spin.style.display = on ? 'block' : 'none'; }
+
+    /* Крутимо самі, двічі на секунду: анімація CSS забирає в телевізора стільки сил, що відео відкривається вдвічі довше. */
+    function busy(on) {
+        ui.spin.style.display = on ? 'block' : 'none';
+        if (on === !!ui.turning) { return; }
+        clearInterval(ui.turning);
+        ui.turning = on ? setInterval(function () {
+            ui.angle = ((ui.angle || 0) + 45) % 360;
+            ui.spin.style.webkitTransform = ui.spin.style.transform = 'rotate(' + ui.angle + 'deg)';
+        }, 500) : 0;
+    }
 
     /* ---------- Відтворення ---------- */
 
@@ -294,6 +304,7 @@ App.Player = (function () {
     function close() {
         run++;
         release();
+        busy(false);
         S = null;
         document.body.className = '';
         quiet(function () { window.webapis.appcommon.setScreenSaver(window.webapis.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON); });
@@ -511,6 +522,12 @@ App.Player = (function () {
         ui.panel.style.display = 'block';
     }
 
+    function sameShow(a, b) {
+        a = a.info || App.Name.file(a.path);
+        b = b.info || App.Name.file(b.path);
+        return a.episode !== null && b.episode !== null && a.title === b.title;
+    }
+
     /* Черга може містити тисячі відео. Опис потрібен лише для видимих пунктів. */
     function menuRow(m, i) {
         var f, w, now;
@@ -522,7 +539,8 @@ App.Player = (function () {
             n: i, text: f.title, now: now, seen: !!(w && w.seen), at: !now && w && !w.done ? App.clock(w.position) : '',
             go: function () {
                 if (now) { closeMenu(); return; }
-                save();
+                /* перейшли до пізнішої серії того самого серіалу: цю переглянуто, як і після кнопки «наступна» */
+                save(i - 1 > S.at && sameShow(S.file, f) ? S.duration : undefined);
                 open(f, S.crumbs, S.files);
             }
         };

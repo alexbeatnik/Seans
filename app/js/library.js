@@ -162,7 +162,9 @@ App.Library = (function () {
         var s, i, items;
         this.s = Math.min(this.s, Math.max(0, this.sections.length - 1));
         this.i = this.sections.length ? Math.min(this.i, this.sections[this.s].items.length - 1) : 0;
-        if (this.keep) {
+        /* відео з переліку стало останнім, отже, перейшло нагору */
+        if (this.again) { this.again = false; this.s = this.i = 0; }
+        else if (this.keep) {
             find: for (s = 0; s < this.sections.length; s++) {
                 items = this.sections[s].items;
                 for (i = 0; i < items.length; i++) {
@@ -173,23 +175,28 @@ App.Library = (function () {
         this.focus();
     };
 
+    Screen.prototype.forget = function (it) { App.History.forget(it.entry); this.load(); };
+
+    Screen.prototype.recent = function (items) {
+        var self = this;
+        if (!items.length) { return; }
+        this.add({ strip: true, cols: 3, w: 570, h: 120, items: items, title: this.title('Продовжити перегляд', items.length > 3 ? items.length : 0),
+            go: function (it) { self.again = !self.home; self.playItem(it); }, red: function (it) { self.forget(it); }, hint: 'Прибрати з переліку',
+            fill: function (n, it) {
+                n.className += ' recent';
+                n.appendChild(App.el('b', '', it.info.title));
+                n.appendChild(App.el('small', '', [it.info.sub, it.position ? left(it) : action(it)].filter(Boolean).join(' · ')));
+                if (it.position) { n.appendChild(line(it)); }
+            } });
+    };
+
     Screen.prototype.drawRoot = function (list) {
         var self = this, items = App.History.continueList(12), usb = App.Usb.drives(), start = App.startDir(), welcome;
         this.reset();
-        function play(it) { self.playItem(it); }
-        function forget(it) { App.History.forget(it.entry); self.load(); }
         if (items.length) {
             this.add({ cols: 1, w: WIDTH, h: 268, items: items.slice(0, 1), fill: resume,
-                go: play, red: forget, hint: 'Прибрати з переліку' });
-            if (items.length > 1) {
-                this.add({ strip: true, cols: 3, w: 570, h: 120, items: items.slice(1), title: this.title('Продовжити перегляд', items.length > 4 ? items.length - 1 : 0),
-                    go: play, red: forget, hint: 'Прибрати з переліку', fill: function (n, it) {
-                        n.className += ' recent';
-                        n.appendChild(App.el('b', '', it.info.title));
-                        n.appendChild(App.el('small', '', [it.info.sub, it.position ? left(it) : action(it)].filter(Boolean).join(' · ')));
-                        if (it.position) { n.appendChild(line(it)); }
-                    } });
-            }
+                go: function (it) { self.playItem(it); }, red: function (it) { self.forget(it); }, hint: 'Прибрати з переліку' });
+            this.recent(items.slice(1));
         } else {
             welcome = App.el('div', 'hero welcome');
             welcome.appendChild(App.el('b', '', 'Моя бібліотека'));
@@ -230,11 +237,17 @@ App.Library = (function () {
     };
 
     Screen.prototype.drawFolder = function (data, it) {
-        var self = this;
+        var self = this, key = this.crumbs[this.crumbs.length - 1].key, start = App.startDir();
         this.reset();
         if (it) {
             this.add({ cols: 1, w: WIDTH, h: 130, items: [{ id: 'continue', go: function () { self.playItem(it); } }],
                 fill: function (n) { resume(n, it, true); } });
+        }
+        /* апка може відкриватися одразу тут, повз головну: решту початого показуємо й у цій папці */
+        if (this.crumbs.length === 1 || (start && start[start.length - 1].key === key)) {
+            this.recent(App.History.continueList(12, key).filter(function (r) {
+                return !it || (r.path !== it.path && (it.info.episode === null || r.info.title !== it.info.title));
+            }));
         }
         if (data.dirs.length) {
             this.title('Папки', data.dirs.length);

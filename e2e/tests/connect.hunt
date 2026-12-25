@@ -16,7 +16,7 @@ STEP 1: Диск знайдено в мережі, вхід без пароля 
 STEP 2: Вхід із паролем і вибір папки
     USE LogIn
     PRESS Enter
-    VERIFY that 'Тут відео: 0, папок: 3' is present
+    VERIFY that 'Тут відео: 0, папок: 4' is present
     PRESS Enter
     VERIFY that 'Папку «Серіали» додано' is present
     VERIFY that 'Тут з’являться відео, які ви почали дивитися.' is present

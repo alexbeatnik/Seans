@@ -1,0 +1,50 @@
+@title: switch_film
+@context: Після фільму серіал не треба шукати: у папці, яка відкривається першою, видно все почате, а не лише останнє відео.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Дві хвилини серії
+    USE AddSeries
+    USE OpenSeason
+    USE WatchTwoMinutes
+    PRESS Escape
+    PRESS Escape
+    VERIFY that 'Папки' is present
+    VERIFY that 'Продовжити перегляд' is NOT present
+
+STEP 2: Потім фільм: серія лишилася в переліку тієї самої папки
+    REPEAT 2 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Фільм2010' is present
+    PRESS Enter
+    VERIFY that 'Виділено: Фільм2010 · MP4' is present
+    PRESS Enter
+    VERIFY that 'Грає Фільм (2010).mp4' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    PRESS F4
+    PRESS Escape
+    VERIFY that 'Продовжити перегляд' is present
+
+STEP 3: Повернутися до серії з того самого місця
+    PRESS ArrowUp
+    VERIFY that 'Виділено: ОбрійСезон 1, серія 1' is present
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    VERIFY that 'з місця 2:00' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Виділено: Обрій' is present
+    PRESS ArrowDown
+    VERIFY that 'Виділено: Фільм' is present
+
+STEP 4: Фільм додивилися: у переліку лишився серіал
+    PRESS Enter
+    VERIFY that 'Грає Фільм (2010).mp4' is present
+    PRESS F8
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Виділено: ОбрійСезон 1, серія 1' is present
+    USE NoProblems
+
+DONE.

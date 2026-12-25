@@ -1,0 +1,55 @@
+@title: skip_ahead
+@context: Що вважається переглянутим: перехід до пізнішої серії й відео, у якому лишилося до 5 %. Перехід назад нічого не позначає.
+@tags: smoke
+@import: * from '../lib/flows.hunt'
+
+STEP 1: Назад зі списку: серію 2 не переглянуто
+    USE AddSeries
+    USE OpenSeason
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E2.WEB-DL.1080p.mkv' is present
+    PRESS F6
+    PRESS F6
+    VERIFY that 'з місця 2:00' is present
+    REPEAT 7 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Далі в папці' is present
+    PRESS Enter
+    VERIFY that '2 із 4' is present
+    PRESS ArrowUp
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Переглянуто' is NOT present
+
+STEP 2: Уперед зі списку: серію 1 переглянуто
+    PRESS ArrowUp
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E1.WEB-DL.1080p.mkv' is present
+    REPEAT 7 TIMES:
+        PRESS ArrowRight
+    VERIFY that 'Виділено: Далі в папці' is present
+    PRESS Enter
+    PRESS ArrowDown
+    PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E3.WEB-DL.1080p.mkv' is present
+    PRESS F4
+    VERIFY that 'Плеєр вимкнено' is present
+    VERIFY that 'Переглянуто' is present
+
+STEP 3: Лишилося менше ніж 5 %: теж переглянуто
+    REPEAT 3 TIMES:
+        PRESS ArrowDown
+    PRESS Enter
+    VERIFY that 'Грає Обрій.S01E10.WEB-DL.1080p.mkv' is present
+    REPEAT 40 TIMES:
+        PRESS F6
+    VERIFY that 'з місця 34:58' is present
+    PRESS F4
+    VERIFY that 'Виділено: Обрій · Сезон 1, серія 10Переглянуто' is present
+    USE NoProblems
+
+DONE.

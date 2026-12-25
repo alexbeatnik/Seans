@@ -125,7 +125,7 @@ body.playing #clock, body.playing #brand { display: none; }
 .pl_btn.focus { background: #ffda68; color: #191528; }
 .pl_clock { display: inline-block; vertical-align: top; min-width: 260px; margin: 0 14px; line-height: 84px; font-size: 28px; color: #d0ccdf; }
 .pl_center { position: absolute; left: 50%; top: 50%; width: 140px; height: 140px; margin: -70px 0 0 -70px; padding: 38px; border-radius: 50%; background: #ffda68; color: #191528; }
-.pl_spin { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 8px solid rgba(255, 255, 255, .27); border-top-color: #ffda68; -webkit-animation: spin .8s linear infinite; animation: spin .8s linear infinite; }
+.pl_spin { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 8px solid rgba(255, 255, 255, .27); border-top-color: #ffda68; }
 @-webkit-keyframes spin { to { -webkit-transform: rotate(360deg); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .pl_subs { position: absolute; left: 160px; bottom: 70px; width: 1600px; text-align: center; font-size: 48px; line-height: 62px; font-weight: 600; white-space: pre-line; color: #fff; text-shadow: 0 0 6px #000, 0 2px 6px #000, 0 0 14px #000; }
